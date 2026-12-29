@@ -143,13 +143,48 @@ inspected and then tried on hardware.
   (default password, no UI), writes the key on metadata, then sets
   `ro.crypto.state=encrypted` / `ro.crypto.type=block` and restarts the
   framework. Old Android 9 `metadata` must still be erased before first boot.
-- **GSI image layout:** AOSP 11 `build_image.py` builds `system.img` from
-  `TARGET_ROOT_OUT` plus `TARGET_OUT` copied to `/system`; `rootdir-Android.mk`
-  adds root links `/etc -> /system/etc`, `/product -> /system/product`,
-  `/system_ext -> /system/system_ext`. With no separate `system_ext`/
-  `product` partitions on X625D, those directories live under
-  `/system/system_ext` and `/system/product` inside the image. Verify the
-  built image contains SELinux mapping 28.0, VNDK apexes and `vdc.rc`.
+- **GSI image layout / first stage:** AOSP 11 `build_image.py` builds
+  `system.img` from `TARGET_ROOT_OUT` plus `TARGET_OUT` copied to `/system`.
+  `rootdir-Android.mk` creates `/dev /proc /sys /system /data /data_mirror
+  /odm /oem /acct /config /storage /mnt /apex /debug_ramdisk /linkerconfig`
+  and symlinks `/init -> /system/bin/init`, `/bin`, `/etc`, `/bugreports`,
+  `/d`, `/sdcard`; `BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE=ext4` makes `/vendor`
+  a real directory, while `TARGET_COPY_OUT_PRODUCT=system/product` and
+  `TARGET_COPY_OUT_SYSTEM_EXT=system/system_ext` make `/product` and
+  `/system_ext` symlinks into `/system`. `BOARD_USES_METADATA_PARTITION=true`
+  creates `/metadata` and `BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE=ext4` creates
+  `/cache`. The build also enables `PRODUCT_USE_DYNAMIC_PARTITION_SIZE=true`;
+  the verifier still requires a raw ext4 image within the X625D `system`
+  partition size. `FirstStageMain` mounts `/dev`, `/dev/pts`, `/dev/socket`,
+  `/proc`, `/sys`, `/sys/fs/selinux`, `/mnt`, and `/debug_ramdisk`; all tmpfs
+  mountpoints except `/sys/fs/selinux` are verified created by rootdir.
+  `LoadKernelModules` scans only `/lib/modules`, not `/vendor/lib/modules`;
+  ueventd's modalias handler includes `/vendor/lib/modules`, and vendor
+  daemons own connectivity/perf modules (untested). Verify the built image
+  contains SELinux mapping 28.0, VNDK apexes and `vdc.rc`.
+- **Flattened APEX / `ro.apex.updatable`:** `gsi_release.mk` sets
+  `TARGET_FLATTEN_APEX := false` and
+  `PRODUCT_INSTALL_EXTRA_FLATTENED_APEXES := true`. `mainline_system.mk`
+  inherits `updatable_apex.mk`, which puts `ro.apex.updatable=true` in
+  `PRODUCT_PROPERTY_OVERRIDES`, but `BoardConfigMainlineCommon.mk` sets
+  `BOARD_PROPERTY_OVERRIDES_SPLIT_ENABLED := true` and
+  `BoardConfigGsiCommon.mk` sets `BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4`;
+  in `build/core/main.mk` those overrides go to the built vendor
+  `build.prop`, which is not flashed. Stock vendor supplies no
+  `ro.apex.updatable`, so flashed `system.img` boots with it unset/false.
+  `SetupMountNamespaces()` then does not `unshare(CLONE_NEWNS)`;
+  `ActivateFlattenedApexesIfPossible()` bind-mounts every flattened APEX
+  directory (with `apex_manifest.pb`) from `/system/apex`,
+  `/system_ext/apex`, `/product/apex`, and `/vendor/apex` into
+  `/apex/<manifest name>`, where `/system_ext/apex` resolves through the
+  `/system_ext -> /system/system_ext` symlink. Any bind-mount failure returns
+  false and makes `init` fatal (`init.cpp:783-785`). `apexd` sees updatable
+  false, calls `onAllPackagesActivated()`, and exits 0. Unflattened `.apex`
+  files remain in `/system/apex`; flattened dirs live under
+  `/system/system_ext/apex` and are checked by the verifier (e.g.
+  `com.android.art`, `com.android.i18n`, `com.android.runtime`,
+  `com.android.tzdata`, `com.android.os.statsd`, `com.android.conscrypt`).
+  Runtime bind-mount success remains device-untested.
 - **Binder devices (binderfs incompatibility):** stock kernel has
   `CONFIG_ANDROID_BINDER_IPC=y`, `CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"`,
   and no `CONFIG_ANDROID_BINDERFS` (nor `CONFIG_ANDROID_BINDER_IPC_32BIT`).
@@ -159,6 +194,31 @@ inspected and then tried on hardware.
   removes that block; AOSP 11 `/system/etc/ueventd.rc` keeps the stock-style
   0666 `/dev/{binder,hwbinder,vndbinder}` rules so ueventd creates the nodes
   from the kernel's binder devices, matching stock Android 9 behavior.
+- **Cgroups / lmkd:** stock kernel has `CONFIG_CGROUPS=y`,
+  `CGROUP_FREEZER=y`, `CGROUP_CPUACCT=y`, `CGROUP_SCHED=y`,
+  `CGROUP_SCHEDTUNE=y`, `CGROUP_BPF=y`, `CGROUP_DEBUG=y`, `CPUSETS=y`, but
+  `MEMCG=n`, `BLK_CGROUP=n`, `CGROUP_DEVICE=n`, `CGROUP_PIDS=n`,
+  `CGROUP_PERF=n`, `SCHED_AUTOGROUP=n`. AOSP 11 `cgroups.json` expects v1
+  controllers at `/dev/blkio` 0755, `/dev/cpuctl` 0755, `/acct` 0555,
+  `/dev/cpuset` 0755, `/dev/memcg` 0700 root:system, `/dev/stune` 0755, plus
+  cgroup v2 `/sys/fs/cgroup` 0755 with child `freezer` 0755.
+  `CgroupSetup()` returns false only if not pid 1, JSON load fails,
+  `/dev/cgroup_info` creation fails, `WriteRcFile` fails, or `fchmodat` fails;
+  per-controller mount/setup failures only log warnings and leave that
+  controller unmarked `MOUNTED`. `SetupCgroupsAction` failure is non-fatal.
+  `TaskProfiles::Load` warns/omits actions whose controller is missing, and
+  `SetProcessProfiles`/`SetTaskProfiles` return true even when an action is
+  omitted or fails. Software `schedtune`/`cpuset`/`cpu` profiles remain
+  available; memory/blkio profiles are omitted, and the 4.9 kernel lacks the
+  cgroup v2 freezer interface read by
+  `CachedAppOptimizer.isFreezerSupported()` (expected to disable app freezer).
+  `lmkd.rc` starts `lmkd` as critical with `writepid
+  /dev/cpuset/system-background/tasks`; a writepid failure is logged as an
+  error but does not abort service start. Stock kernel has
+  `CONFIG_ANDROID_LOW_MEMORY_KILLER=y` + built-in shrinker; lmkd checks
+  `/sys/module/lowmemorykiller/parameters/minfree` for the in-kernel interface
+  and its `/proc/lowmemorykiller` open failure does not fail init. Actual
+  behavior still needs device testing.
 - **Vendor init parsing:** AOSP 11 `ParseConfigDir` parses only regular files
   directly inside one directory, sorted, without recursion. `/vendor/etc/init/*.rc`
   is parsed, while `factory_init.rc`/`meta_init.rc` under `/vendor/etc/init/hw/`
@@ -166,6 +226,23 @@ inspected and then tried on hardware.
   `import /vendor/etc/init/hw/init.${ro.hardware}.rc`. Stock rc files contain
   no `namespace`/`enternamespace` commands. A11 `ServiceParser` ignores
   duplicate service definitions (logs an error) unless `override` is set.
+  Simulating A11 import traversal loads 97 vendor rc files (init.mt6765.rc +
+  absolute imports + top-level `/vendor/etc/init/*.rc`) with no duplicate
+  loaded files, no duplicate vendor service names, and no collisions with
+  A11 rootdir core services (`adbd`, `console`, `ueventd`, `zygote*`). After
+  `SwitchRoot()` the cwd is `/`, so stock relative imports
+  (`init.mt6765.usb.rc`, `vendor.mediatek.hardware.power@2.0-init.rc`) fail
+  non-fatally; the former is already loaded by absolute import and the
+  latter is parsed directly from `/vendor/etc/init`. Stock imports of
+  `/FWUpgradeInit.rc`, `/vendor/etc/init/hw/init.mal.rc`,
+  `/vendor/etc/init/hw/init.volte.rc`, and `/system/etc/init/hw/init.aee.rc`
+  point to files absent in the stock firmware (`debugfs` listing of
+  `/vendor/etc/init/hw` confirms only `init.aee.rc` exists, under vendor), so
+  those too only log non-fatal errors. Stock vendor supplies
+  `/vendor/bin/vndservicemanager` (confirmed by `debugfs`) and
+  `/vendor/etc/init/vndservicemanager.rc`, covering the `vndservicemanager`
+  service that A11 `init.rc` starts; vendor rc also starts
+  `servicemanager`/`hwservicemanager` by name, which A11 system rc defines.
 
 ## Emergency fallback
 

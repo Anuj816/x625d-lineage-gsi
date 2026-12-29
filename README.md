@@ -118,10 +118,17 @@ added or removed.
     source files vendored verbatim from AOSP `cts/libs/json` at
     `android-11.0.0_r46`, because `frameworks/base/tools/protologtool` is built
     and run to generate `services.core` ProtoLog sources for `systemimage`;
+  - empty test-library stubs for modules removed by `-cts`: `metrics-helper-lib`
+    (excluded `platform_testing/libraries/metrics-helper`) and `cts-install-lib`
+    (excluded `cts/libs/install`), both `sdk_version: "test_current"`;
   - an empty `compatibility-device-util-axt` static library stub
     (`sdk_version: "test_current"`) because excluded
     `cts/common/device-side/util-axt` normally defines it, but
-    PermissionController's unbuilt out-of-process tests still reference it.
+    PermissionController's unbuilt out-of-process tests still reference it;
+  - empty stubs for the three `platform_testing` libraries removed by `-cts`
+    that remaining `frameworks/base` tests reference:
+    `collector-device-lib-platform` and `flickerlib` (`platform_apis: true`)
+    and `app-helpers-core` (`sdk_version: "test_current"`).
 - After the strict upstream patch stack, `patches/source/` applies a recorded
   project-level source fix to `system/core`: remove AOSP 11 `init.rc`'s
   binderfs mount/symlinks and leave `/dev/{binder,hwbinder,vndbinder}` to
@@ -137,8 +144,9 @@ added or removed.
 - Verification (`scripts/verify-image.sh`): rejects sparse/oversized/empty
   images, runs `e2fsck -fn` and the ext4 superblock check, then read-only
   loop-mounts and checks Android 11 / Lineage 18.1 / `phhgsi_arm64_ab` /
-  GApps / no bundled `su`, no binderfs mount in init.rc, and 0666 binder node
-  rules in ueventd.rc.
+  GApps / no bundled `su`, flattened APEX payloads and absence of
+  `ro.apex.updatable=true` in system props, no binderfs mount in init.rc, and
+  0666 binder node rules in ueventd.rc.
 
 ## Running the CI build
 
