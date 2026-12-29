@@ -36,3 +36,18 @@ java_defaults {
 java_defaults {
     name: "cts_error_prone_rules",
 }
+
+// Excluded cts/libs/json/Android.bp defines this host wrapper around its "json"
+// library; referenced by frameworks/base/tools/protologtool (not built by
+// systemimage).
+java_library_host {
+    name: "jsonlib",
+}
+
+// Excluded platform_testing/libraries/annotations defines this static library;
+// referenced by unbuilt test modules in frameworks/base and suite_harness.
+java_library_static {
+    name: "platform-test-annotations",
+    host_supported: true,
+    sdk_version: "current",
+}

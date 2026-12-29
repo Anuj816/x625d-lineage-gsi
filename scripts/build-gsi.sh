@@ -152,7 +152,8 @@ repo init \
 REPO_VERSION="$(repo --version 2>&1 | tr '\n' ' ' || true)"
 
 mkdir -p .repo/local_manifests
-cat > .repo/local_manifests/x625d-pinned.xml <<EOF
+{
+  cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
   <remote name="gitlab" fetch="https://gitlab.com/" />
@@ -168,8 +169,17 @@ cat > .repo/local_manifests/x625d-pinned.xml <<EOF
   <project path="$KERNEL_CONFIGS_PROJECT" name="$KERNEL_CONFIGS_PROJECT" remote="aosp" revision="$KERNEL_CONFIGS_REV" groups="pdk" />
   <remove-project name="$SUITE_HARNESS_PROJECT" />
   <project path="test/suite_harness" name="$SUITE_HARNESS_PROJECT" remote="aosp" revision="$SUITE_HARNESS_REV" groups="pdk" />
+EOF
+  for python_project in "${PYTHON_PROJECTS[@]}"; do
+    cat <<EOF
+  <remove-project name="platform/$python_project" />
+  <project path="$python_project" name="platform/$python_project" remote="aosp" revision="$PYTHON_PROJECT_REV" groups="pdk" />
+EOF
+  done
+  cat <<EOF
 </manifest>
 EOF
+} > .repo/local_manifests/x625d-pinned.xml
 
 : > "$LOG_DIR/repo-sync.log"
 sync_ok=0
@@ -222,6 +232,18 @@ grep -q 'name: *"kernel-config-soong-rules"' "$WORKDIR/kernel/configs/build/Andr
 [ -f "$WORKDIR/test/suite_harness/build/Android.bp" ]
 grep -q 'name: *"soong-suite-harness"' "$WORKDIR/test/suite_harness/build/Android.bp"
 grep -q 'tradefed_binary_host' "$WORKDIR/test/suite_harness/build/tradefed_binary.go"
+for i in "${!PYTHON_PROJECTS[@]}"; do
+  verify_pin "${PYTHON_PROJECTS[$i]}" "${PYTHON_PROJECT_SHAS[$i]}"
+done
+for python_bp in \
+  external/python/six/Android.bp \
+  external/python/httplib2/Android.bp \
+  external/python/oauth2client/oauth2client/Android.bp \
+  external/python/pyasn1/pyasn1/Android.bp \
+  external/python/pyasn1-modules/pyasn1_modules/Android.bp \
+  external/python/rsa/rsa/Android.bp; do
+  [ -f "$WORKDIR/$python_bp" ]
+done
 echo "sync and pin checks passed"
 
 # ---------------------------------------------------------------------------
@@ -418,12 +440,14 @@ stage build
 T0=$SECONDS
 # `-vts` removes test/vts* projects that provide vts_target_tests_defaults and
 # the defaults used by hidl_interface's generated -vts.* test modules; `-cts`
-# removes cts/Android.bp that provides cts_defaults and cts_error_prone_rules.
-# Install minimal empty stubs in a fresh directory so Soong can analyze those
-# unbuilt test modules without pulling the excluded VTS/CTS projects back.
+# removes cts/Android.bp, cts/libs/json/Android.bp, and platform_testing's
+# annotation library (cts_defaults, cts_error_prone_rules, jsonlib,
+# platform-test-annotations). Install minimal empty stubs in a fresh directory
+# so Soong can analyze those unbuilt modules without pulling the excluded
+# VTS/CTS projects back.
 mkdir -p "$WORKDIR/vendor/x625d/soong-stubs"
 cp "$SOONG_STUB_BP" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
-for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules; do
+for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations; do
   grep -q "name: \"$soong_stub_module\"" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 done
 echo "installed excluded-project Soong defaults stubs (sha256=$SOONG_STUB_SHA256)"

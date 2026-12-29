@@ -91,25 +91,27 @@ added or removed.
   launcher, git-lfs; `free-disk-space` removes unneeded SDK/runtime/large-package
   content.
 - Sync: shallow + partial clone (`blob:limit=10M`), groups
-  `default,-darwin,-cts,-vts`; add-ons pinned via local manifest. Because
-  `-vts` would also drop `kernel/configs` (its `build/Android.bp` provides the
-  `kernel-config-soong-rules` Soong module) and `-cts` would drop
-  `test/suite_harness` (its `build/Android.bp` provides the
-  `soong-suite-harness` plugin registering `tradefed_binary_host`, referenced
-  by `tools/asuite`, `test/mts`, and `test/app_compat/csuite`), the local
-  manifest removes and re-adds only those two small projects at AOSP tag
-  `android-11.0.0_r46`. The script checks both bootstrap sources before
-  building. `-vts` also removes `test/vts-testcase/{hal,fuzz}` and
-  `test/vts/tools/build`, whose defaults (`VtsHalDriverDefaults`,
-  `VtsHalProfilerDefaults`, `vts_proto_fuzzer_default`,
-  `vts_target_tests_defaults`) are referenced by unbuilt VTS targets, and
-  `-cts` removes `cts/Android.bp`, whose `cts_defaults` is referenced by
-  unbuilt MTS `android_test` modules in `system/timezone` and
-  `external/conscrypt`, and whose `cts_error_prone_rules` is referenced by
-  the host utilities in the restored `test/suite_harness`.
-  `patches/soong-stubs/Android.bp` supplies empty defaults for those unbuilt
-  test modules so the build can proceed without pulling in the excluded
-  VTS/CTS projects.
+  `default,-darwin,-cts,-vts`; add-ons pinned via local manifest. Because the
+  group exclusions also drop projects tagged `vts,pdk` or `cts,pdk*` that
+  supply modules referenced by remaining tree projects, the local manifest
+  removes and re-adds only the required small AOSP projects at tag
+  `android-11.0.0_r46`:
+  - `kernel/configs` (`kernel-config-soong-rules`);
+  - `test/suite_harness` (`soong-suite-harness` plugin registering
+    `tradefed_binary_host`, referenced by `tools/asuite`, `test/mts`, and
+    `test/app_compat/csuite`);
+  - the six-project Python dependency closure `external/python/{six,httplib2,
+    oauth2client,pyasn1,pyasn1-modules,rsa}` (needed by `py-dateutil`,
+    `py-apitools`, and `libprotobuf-python`).
+  The script verifies each re-added project's exact commit and Android.bp
+  before building. For the remaining unbuilt test-only modules,
+  `patches/soong-stubs/Android.bp` supplies empty definitions:
+  - `-vts` removes `test/vts-testcase/{hal,fuzz}` and `test/vts/tools/build`
+    (`VtsHalDriverDefaults`, `VtsHalProfilerDefaults`,
+    `vts_proto_fuzzer_default`, `vts_target_tests_defaults`);
+  - `-cts` removes `cts/Android.bp` and `cts/libs/json/Android.bp`
+    (`cts_defaults`, `cts_error_prone_rules`, `jsonlib`) and
+    `platform_testing/libraries/annotations` (`platform-test-annotations`).
 - Build: 6 GB swap created by script, `GOMAXPROCS=2`, `m -j3 systemimage`,
   ccache disabled, `WITHOUT_CHECK_API=true`,
   `WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true`,
