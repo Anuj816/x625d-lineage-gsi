@@ -62,3 +62,17 @@ java_library_static {
     name: "compatibility-device-util-axt",
     sdk_version: "test_current",
 }
+
+// Excluded platform_testing/libraries/metrics-helper defines this Java
+// library; referenced by unbuilt SystemUI and CarSystemUI test modules.
+java_library {
+    name: "metrics-helper-lib",
+    sdk_version: "test_current",
+}
+
+// Excluded cts/libs/install defines this Android library; referenced by
+// unbuilt StagedInstallInternalTestApp in frameworks/base/tests.
+java_library {
+    name: "cts-install-lib",
+    sdk_version: "test_current",
+}

@@ -247,7 +247,8 @@ for python_bp in \
   external/python/oauth2client/oauth2client/Android.bp \
   external/python/pyasn1/pyasn1/Android.bp \
   external/python/pyasn1-modules/pyasn1_modules/Android.bp \
-  external/python/rsa/rsa/Android.bp; do
+  external/python/rsa/rsa/Android.bp \
+  external/python/enum34/enum/Android.bp; do
   [ -f "$WORKDIR/$python_bp" ]
 done
 echo "sync and pin checks passed"
@@ -495,7 +496,7 @@ T0=$SECONDS
 # VTS/CTS projects back.
 mkdir -p "$WORKDIR/vendor/x625d/soong-stubs"
 cp -R "$STUB_SRC_DIR/." "$WORKDIR/vendor/x625d/soong-stubs/"
-for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations compatibility-device-util-axt; do
+for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib; do
   grep -q "name: \"$soong_stub_module\"" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 done
 for json_src in JsonReader.java JsonScope.java JsonToken.java JsonWriter.java NewlineDelimitedJsonWriter.java; do
@@ -579,7 +580,7 @@ fi
   echo "GOMAXPROCS=${GOMAXPROCS}"
   echo "BUILD_JOBS=${BUILD_JOBS}"
   echo "BUILD_NUMBER=${BUILD_NUMBER}"
-  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations,compatibility-device-util-axt"
+  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib"
   echo "SOONG_STUB_SHA256=${SOONG_STUB_SHA256}"
   echo "SOONG_STUB_JSON_SHA256=${SOONG_STUB_JSON_SHA256}"
 } >> "$OUT_DIR/build-flags.txt"

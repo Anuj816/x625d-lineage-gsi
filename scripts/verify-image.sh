@@ -102,6 +102,27 @@ require_prop ro.build.version.release 11
 require_prop ro.build.version.sdk 30
 require_prop ro.lineage.build.version 18.1
 require_prop ro.build.type userdebug
+
+# Official GSI APEX setup: TARGET_FLATTEN_APEX := false plus
+# PRODUCT_INSTALL_EXTRA_FLATTENED_APEXES := true installs flattened APEX
+# directories under /system/system_ext/apex.  With ro.apex.updatable unset/false,
+# init bind-mounts those directories into /apex (mount_namespace.cpp), apexd
+# exits after marking once activated (apexd_main.cpp), and no loop devices or
+# separate mount namespaces are needed for APEX.  Do not route the property into
+# the system image; the stock X625D vendor partition does not provide it.
+if grep -qx 'ro.apex.updatable=true' "$ALL_PROPS_FILE"; then
+  fail "ro.apex.updatable=true present in system image props; expected flattened-APEX GSI fallback"
+fi
+log "PASS ro.apex.updatable not set true (flattened APEX fallback path)"
+
+FLAT_APEX_DIR="$MOUNT_DIR/system/system_ext/apex"
+[ -d "$FLAT_APEX_DIR" ] || fail "missing flattened APEX directory: $FLAT_APEX_DIR"
+for apex_name in com.android.art com.android.i18n com.android.runtime com.android.tzdata com.android.os.statsd com.android.conscrypt; do
+  if [ ! -f "$FLAT_APEX_DIR/$apex_name/apex_manifest.pb" ]; then
+    fail "missing flattened APEX payload/manifest: $apex_name"
+  fi
+  log "PASS flattened APEX $apex_name"
+done
 # Android 11 splits product identity per partition: init derives legacy
 # ro.product.name/device at boot from ro.product.<partition>.* (source order
 # product,odm,vendor,system_ext,system).  With TARGET_COPY_OUT_PRODUCT set to
