@@ -89,15 +89,23 @@ Updated: 2026-12-29
   `upload-artifact v7.0.2`, `free-disk-space`). No PAT/token in repo/logs;
   pasted PAT must be rotated by user.
 
-- Fix pushed as `11c1fbf`; workflow run `52430027635` dispatched 2026-12-29
-  02:03 UTC on `11c1fbf`:
-  https://github.com/Anuj816/x625d-lineage-gsi/actions/runs/52430027635
-  (watcher: `tmp/run-52430027635-watch.log`).
+- Run `52430027635` (on `11c1fbf`) failed at `Build GSI` after ~14 min:
+  Soong bootstrap `unrecognized module type "tradefed_binary_host"` from
+  `tools/asuite`, `test/mts`, `test/app_compat/csuite`; `-cts` excluded
+  `test/suite_harness`, whose `build/Android.bp` defines bootstrap plugin
+  `soong-suite-harness` registering that module type. Logs:
+  `tmp/run-52430027635/build-logs-3-1/`.
+- Fix pushed as `acaf8f5`: local manifest removes/re-adds `test/suite_harness`
+  at AOSP `refs/tags/android-11.0.0_r46` (`groups="pdk"`); guard checks
+  `build/Android.bp` + `tradefed_binary_host`; provenance records override;
+  README updated. Workflow run `52499124856` dispatched 2026-12-29 10:16 UTC on
+  `acaf8f5`: https://github.com/Anuj816/x625d-lineage-gsi/actions/runs/52499124856
+  (watcher: `tmp/run-52499124856-watch.log`).
 
 ## Next steps / blockers
-- Monitor run `52430027635`; iterate from logs on failure. Commit/push firmware
-  notes/runbook/AGENTS follow-up once done (run uses earlier SHA; workflow is
-  manual only).
+- Monitor run `52499124856`; inspect logs/artifact/release on result; iterate on
+  failure from `tmp/run-52499124856`.
+- Keep AGENTS/runbook updated with final artifact names/sizes/checksums.
 - On success verify release assets/SHA/image metadata; update runbook with
   final artifact names/sizes; report exact URLs and honest unknowns to user.
 - Unknowns: CI time/disk fit; GApps fit under 2 GiB board image cap and raw
