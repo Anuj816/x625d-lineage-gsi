@@ -105,6 +105,52 @@ GSI flow.
   matches the stock chain descriptor/root digest. The stock `boot`, `recovery`,
   `vendor`, and `dtbo` remain untouched.
 
+## Compatibility analysis (source-level, device untested)
+
+Check against AOSP Android 11 (`android-11.0.0_r46`) and the stock vendor
+image; these are static expectations only. The built image still has to be
+inspected and then tried on hardware.
+
+- **VINTF:** `scripts/check-vintf-compat.py` compares AOSP's framework
+  compatibility matrix level 3 (`compatibility_matrix.3.xml`) with the stock
+  vendor manifest at the HAL-interface/fqname level. Result: all 10 required
+  HAL entries are satisfied (audio 4.0, audio.effect 4.0, drm 1.1 via
+  clearkey/widevine fqnames, gatekeeper 1.0, allocator 2.0, composer 2.1-2,
+  mapper 2.0-1, health 2.0, keymaster 3.0, media.omx 1.0). Manifest declares
+  `target-level="3"`. Evidence: `tmp/vintf-fcm3-check.txt` (local).
+- **SELinux split policy:** vendor `/vendor/etc/selinux` has
+  `plat_sepolicy_vers.txt` = `28.0`, `vendor_sepolicy.cil`,
+  `plat_pub_versioned.cil`, and only the old precompiled hash
+  `precompiled_sepolicy.plat_and_mapping.sha256` (no `system_ext`/`product`
+  hashes). AOSP 11 `FindPrecompiledSplitPolicy()` therefore rejects vendor's
+  precompiled policy and `LoadSplitPolicy()` compiles at boot with
+  `/system/bin/secilc` from `/system/etc/selinux/plat_sepolicy.cil` +
+  `/system/etc/selinux/mapping/28.0.cil` (+ `28.0.compat.cil` if present) +
+  optional system_ext/product policy/mapping + vendor `plat_pub_versioned.cil`
+  and `vendor_sepolicy.cil`. `selinux_policy_system` is pulled in by
+  `base_system.mk`; `PLATFORM_SEPOLICY_COMPAT_VERSIONS` includes `28.0`.
+- **VNDK 28:** stock vendor `/vendor/default.prop` sets `ro.vndk.version=28`;
+  AOSP 11 loads system props then vendor `default.prop`/`build.prop` (later
+  entries override), so the value is 28 at boot. PHH `vndk-detect` fails to
+  find legacy `nonplat_sepolicy.cil` but `rw-system.sh` falls back to
+  `ro.vndk.version`; MT6765 workarounds (stagefright ccodec/libminijail/
+  stagefright_foundation bind mounts) apply for VNDK 26–29. The GSI inherits
+  `PRODUCT_EXTRA_VNDK_VERSIONS` 27/28/29 and `vndk_apex_snapshot_package`.
+- **FDE first boot:** stock fstab `forcefdeorfbe=/dev/block/.../metadata`
+  makes `fs_mgr` set `key_loc` to the metadata block device and
+  `encryption_options=aes-256-xts:aes-256-cts`. AOSP 11 `vold`/`vdc.rc`
+  retain `on encrypt`, which `mount_all` triggers; vold encrypts userdata
+  (default password, no UI), writes the key on metadata, then sets
+  `ro.crypto.state=encrypted` / `ro.crypto.type=block` and restarts the
+  framework. Old Android 9 `metadata` must still be erased before first boot.
+- **GSI image layout:** AOSP 11 `build_image.py` builds `system.img` from
+  `TARGET_ROOT_OUT` plus `TARGET_OUT` copied to `/system`; `rootdir-Android.mk`
+  adds root links `/etc -> /system/etc`, `/product -> /system/product`,
+  `/system_ext -> /system/system_ext`. With no separate `system_ext`/
+  `product` partitions on X625D, those directories live under
+  `/system/system_ext` and `/system/product` inside the image. Verify the
+  built image contains SELinux mapping 28.0, VNDK apexes and `vdc.rc`.
+
 ## Emergency fallback
 
 If fastboot/ADB is lost completely, this zip + `MT6765_Android_scatter.txt` is

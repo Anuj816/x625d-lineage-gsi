@@ -149,6 +149,8 @@ the release step uses GitHub Actions' built-in scoped `GITHUB_TOKEN`.
 | `scripts/pins.env` | Single source of pinned SHAs/target/flags. |
 | `scripts/verify-image.sh` | Strict raw-ext4/GApps/props/no-su image verifier. |
 | `scripts/tests/test-verify-image.sh` | Local failure-mode tests for the verifier. |
+| `scripts/check-vintf-compat.py` | HAL-interface-level check of a VINTF device manifest against a framework compatibility matrix. |
+| `scripts/android-sparse-unsparse.py` | Streaming Android-sparse to raw image converter for offline stock-image inspection. |
 | `scripts/build-gsi.sh` | Full CI build pipeline (sync → pins → patch → finalize → manifest → prune → swap → build → verify → package). |
 | `scripts/preflight-patches.sh` | Developer helper to clone patched projects at current branch tips, overlay `patches/fixes/`, and pre-check the 161-patch stack locally (commit counts + clean trees). |
 | `patches/fixes/` | Forward-ported copies of two upstream patches overlaid strictly before applying the pinned stack. |
