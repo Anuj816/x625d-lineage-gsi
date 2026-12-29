@@ -49,6 +49,9 @@ Updated: 2026-12-29
   `first_api_level=28`, VINTF target-level 3. `pins.env`, verifier max and
   runbook updated to firmware partition sizes (`SYSTEM_PARTITION_BYTES=3985432576`).
 - Target: `lineage_arm64_bgN-userdebug` (raw ext4, GApps, no PHH/Lineage su).
+  X625D is single-slot but SAR (`boot` ramdisk 0; vendor fstab mounts system at
+  `/`), so phh's SAR `b` target is correct; `a` = system-as-system, wrong layout.
+  Dynamic system size = content + 32 MiB reserved (not fixed 2 GiB).
   Pins in `scripts/pins.env`; base manifest `59af7b66...`; patch groups
   2+129+12+18 = 161, strict fatal order.
 

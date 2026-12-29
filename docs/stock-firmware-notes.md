@@ -77,6 +77,12 @@ GSI flow.
   `forcefdeorfbe=/dev/block/platform/bootdevice/by-name/metadata`, `cache`
   ext4/formattable, and maps `para` to `/misc`, `boot` to `/boot`, `recovery` to
   `/recovery`, `vbmeta` to `/vbmeta`.
+- **GSI variant:** X625D is single-slot (A-only) but **system-as-root**:
+  `boot.img` has no ramdisk and vendor fstab mounts `system` at `/`. It must use
+  phh's SAR target (`lineage_arm64_bgN`, historical `b` label), **not**
+  `lineage_arm64_agN` (`a` is system-as-system / non-SAR). Both product/system
+  and system_ext are folded into this legacy-GSI `system.img` because the
+  device has no separate `product`/`system_ext` partitions.
 - **Compatibility caveat:** Android 11 system with an Android 9 / vendor API 28
   vendor is the main untested risk for boot/HAL behavior. The GSI build uses
   phh's Treble patches and includes VNDK compatibility paths, but this remains

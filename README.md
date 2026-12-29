@@ -21,7 +21,7 @@ boot/recovery, and the existing recovery-partition Magisk.
 ## What gets built
 
 - Target: **`lineage_arm64_bgN-userdebug`**
-  - `arm64` A-only GSI shape (built on the `aosp_arm64_ab` base with phh's patched Treble tree)
+  - `arm64` **system-as-root (SAR) GSI** (built on the `aosp_arm64_ab` legacy-GSI base with phh's patched Treble tree). X625D is A-only (no slots) but SAR: `boot.img` has no ramdisk and stock vendor fstab mounts `system` at `/`. In phh's historical naming, `b` means SAR (the old A/B label), **not** dual-slot; the `a` target is system-as-system and is the wrong layout for this phone.
   - `g` = GApps from pinned `vendor/partner_gms`
   - `N` = **no PHH superuser / no bundled Lineage `su`** (`WITH_SU=false`); Magisk stays the only root
   - `userdebug`
@@ -159,10 +159,13 @@ bash scripts/tests/test-verify-image.sh
   disk exhaustion can fail a run. The workflow logs resources and aborts the
   build if free disk drops below 2 GiB.
 - **Image size:** the stock scatter reports a 3,985,432,576 B `system`
-  partition, but upstream `phhgsi_arm64_ab` sets a 2,147,483,648 B image size
-  (32 MiB reserved). Raw `system.img` must be under the 2 GiB release-asset
-  limit for direct download; an image of exactly 2 GiB or larger is only in
-  the workflow artifact (or requires `.xz` decompression).
+  partition. `BoardConfigGsiCommon.mk` enables dynamic sizing with an initial
+  64 MiB reserve, and `phhgsi_arm64_ab/BoardConfig.mk` then sets 32 MiB
+  reserved; the 2,147,483,648 B fixed branch applies only if the reserved size
+  is empty. Raw `system.img` is therefore content + 32 MiB, not fixed 2 GiB.
+  It must be under the 2 GiB release-asset limit for direct download; an image
+  of 2 GiB or larger is only in the workflow artifact (or requires `.xz`
+  decompression) and must still fit the 3.71 GiB system partition.
 - **Dexpreopt:** only boot image + system server preopt is requested;
   Lineage 18.1 `core/board_config.mk` forces `WITH_DEXPREOPT := true` on Linux,
   so exact dexpreopt behavior is recorded in `dexpreopt.config`/`build-flags.txt`.
