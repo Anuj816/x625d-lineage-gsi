@@ -34,7 +34,8 @@ Updated: 2026-12-29
   source file/module after sync. Verified with repo manifest: `-vts` still
   excludes all 31 VTS projects, output 827 projects, `kernel/configs` present
   and synced; file defines `kernel-config-soong-rules`.
-- Stock firmware located and analyzed read-only:
+- Firmware docs added: `docs/stock-firmware-notes.md`; `unzip -t` on firmware
+  zip passed. Stock firmware located and analyzed read-only:
   `/sdcard/Download/Infinix-Hot-7-Pro-X625D.zip` (2.1 GB, SHA-256
   `1d7875425a231c6f57ba23ef603366c6654b3d1e5ac09f1e374c86756e0f7df8`),
   scatter project `x625d_h623` (2020-09-17). Extracted key images to
@@ -85,9 +86,15 @@ Updated: 2026-12-29
   `upload-artifact v7.0.2`, `free-disk-space`). No PAT/token in repo/logs;
   pasted PAT must be rotated by user.
 
+- Fix pushed as `11c1fbf`; workflow run `52430027635` dispatched 2026-12-29
+  02:03 UTC on `11c1fbf`:
+  https://github.com/Anuj816/x625d-lineage-gsi/actions/runs/52430027635
+  (watcher: `tmp/run-52430027635-watch.log`).
+
 ## Next steps / blockers
-- Commit/push the `kernel/configs` fix + firmware facts, dispatch new workflow
-  run, monitor.
+- Monitor run `52430027635`; iterate from logs on failure. Commit/push firmware
+  notes/runbook/AGENTS follow-up once done (run uses earlier SHA; workflow is
+  manual only).
 - On success verify release assets/SHA/image metadata; update runbook with
   final artifact names/sizes; report exact URLs and honest unknowns to user.
 - Unknowns: CI time/disk fit; GApps fit under 2 GiB board image cap and raw

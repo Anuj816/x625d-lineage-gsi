@@ -14,6 +14,7 @@ boot/recovery, and the existing recovery-partition Magisk.
 ## Start here
 
 - **Flashing, backups, rollback:** [`docs/flash-runbook.md`](docs/flash-runbook.md) — read all stop gates before flashing anything.
+- **Stock firmware inspection notes:** [`docs/stock-firmware-notes.md`](docs/stock-firmware-notes.md) — verified X625D scatter sizes, vbmeta/AVB layout, vendor API/VNDK facts, emergency fallback.
 - **Design / decisions:** [`docs/superpowers/specs/2026-12-28-x625d-lineage18-gsi-design.md`](docs/superpowers/specs/2026-12-28-x625d-lineage18-gsi-design.md)
 - **Implementation plan:** [`docs/superpowers/plans/2026-12-28-x625d-lineage18-gsi-build.md`](docs/superpowers/plans/2026-12-28-x625d-lineage18-gsi-build.md)
 

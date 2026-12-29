@@ -1,0 +1,110 @@
+# Stock firmware inspection notes — Infinix Hot 7 Pro X625D
+
+Read-only inspection of the user's stock firmware package, done to verify the
+device layout and AVB assumptions used by the GSI build/flash runbook.
+
+> These notes describe the stock **firmware package**, not a dump of the live
+> phone. Stock package files are reference/emergency material and must **not**
+> be flashed over a working phone just to test them. The live phone's own
+> partitions still need backups (see `docs/flash-runbook.md`).
+
+## Package
+
+| Item | Value |
+|---|---|
+| Path on user storage | `/sdcard/Download/Infinix-Hot-7-Pro-X625D.zip` |
+| Size | 2,247,450,765 bytes |
+| SHA-256 | `1d7875425a231c6f57ba23ef603366c6654b3d1e5ac09f1e374c86756e0f7df8` |
+| Entries | 41 files; scatter tool `v5.1852.00`, project `x625d_h623`, platform `MT6765` |
+| Scatter file | `MT6765_Android_scatter.txt` (SHA-256 `805e5fcc6e2bc7b2a13982ef6c24b7131fcc3485d6b06fa4d20e2f6daacd7102`) |
+| Checksum.ini | present (MTK scatter checksums, SHA-256 `f2c583c91ab8ddec8d22e31defdecc62f3ff257c2b8e903c25ee95fca3e5189f`) |
+| Archive integrity | `unzip -t` passed: no errors in compressed data |
+
+Extracted reference files and text evidence are under the git-ignored
+`artifacts/firmware-stock/` directory locally (`boot.img`, `recovery.img`,
+`vbmeta.img`, `dtbo.img`, `preloader.img`, `lk.img`, scatter, and
+`evidence/vendor-*.prop`, `vendor-manifest.xml`, `vendor-fstab.mt6765`).
+
+## Partition table (from scatter)
+
+| Partition | Scatter size | Bytes | Notes |
+|---|---:|---:|---|
+| `boot` | `0x2000000` | 33,554,432 | 32 MiB; stock boot image, Android header v1 |
+| `recovery` | `0x2000000` | 33,554,432 | 32 MiB; stock recovery image, Android header v1 |
+| `vendor` | `0x2c000000` | 738,197,504 | ~704 MiB; ext4 inside sparse image |
+| `system` | `0xed8ce000` | 3,985,432,576 | ~3.71 GiB — **earlier 3 GiB assumption was wrong** |
+| `vbmeta` | `0xf32000` | 15,929,344 | Stock `vbmeta.img` file itself is only 4,096 bytes |
+| `metadata` | `0x2000000` | 33,554,432 | 32 MiB; FDE footer referenced by vendor fstab |
+| `para` | `0x80000` | 524,288 | 512 KiB; mounted/mapped as `/misc` (BCB) |
+| `userdata` | `0xc0000000` | 3,221,225,472 | ~3 GiB; erased by flash runbook |
+| `cache` | `0xc800000` | 209,715,200 | 200 MiB; erased by flash runbook |
+| `dtbo` | `0x800000` | 8,388,608 | 8 MiB |
+
+No separate `misc`, `product`, or `system_ext` partition appears in the
+scatter. `system` and `vendor` are ext4; the stock `system.img`/`vendor.img`
+inside the zip are Android sparse images.
+
+## Boot / recovery / kernel
+
+- Both `boot.img` and `recovery.img` start with `ANDROID!`, header version 1,
+  page size 2048, board name `CY-X625D-H623-L`, cmdline
+  `bootopt=64S3,32N2,64N2 buildvariant=user`.
+- Stock kernel is gzip-compressed (9,160,494 bytes) and reports
+  `Linux version 4.9.117+` built with Android clang 6.0.2.
+- `boot.img` has `ramdisk_size = 0` (system-as-root, A-only). `recovery.img`
+  carries a 6,750,273-byte ramdisk.
+- SHA-256: `boot.img` `43e9539f8c883df84359a3146f31c72491c74f1dffb097d229bcd38706059e47`;
+  `recovery.img` `3b936477e8924ee99c2920adf059bff0084696540d935edbdeeb6b3a4fd92199`.
+
+The live phone's rooted recovery partition is expected to be the user's
+Magisk-patched recovery, **not** this stock `recovery.img`. Keep this package's
+stock images only as an emergency reference; never flash them in the normal
+GSI flow.
+
+## Vendor (stock Android 9)
+
+- Android `9` / `PPR1.180610.011` / build `L-200917V256`, security patch
+  `2020-09-05`, fingerprint `Infinix/H623L/Infinix-X625D:9/PPR1.180610.011/L-200917V256:user/release-keys`.
+- `ro.product.first_api_level=28`, `ro.vndk.version=28`, `ro.zygote=zygote64_32`.
+  Vendor compatibility matrix declares
+  `<vendor-ndk><version>28</version></vendor-ndk>` and
+  `<system-sdk><version>28</version></system-sdk>`.
+- VINTF device manifest declares `target-level="3"` with HIDL HALs including
+  audio 4.0/effects 4.0, fingerprint 2.1, graphics allocator/mapper/composer,
+  keymaster/gatekeeper, radio, Wi-Fi, camera, sensors, etc. (manifest evidence
+  saved locally as `evidence/vendor-manifest.xml`).
+- Vendor fstab mounts `system` and `vendor` ext4, `userdata` with
+  `forcefdeorfbe=/dev/block/platform/bootdevice/by-name/metadata`, `cache`
+  ext4/formattable, and maps `para` to `/misc`, `boot` to `/boot`, `recovery` to
+  `/recovery`, `vbmeta` to `/vbmeta`.
+- **Compatibility caveat:** Android 11 system with an Android 9 / vendor API 28
+  vendor is the main untested risk for boot/HAL behavior. The GSI build uses
+  phh's Treble patches and includes VNDK compatibility paths, but this remains
+  unproven until first boot. Do not flash stock vendor/boot/recovery to "fix"
+  an Android 11 boot failure without a separate diagnosis.
+
+## AVB / vbmeta
+
+- Stock `vbmeta.img`: 4,096 bytes, magic `AVB0`, AVB 1.0, signed with algorithm
+  type 1 (SHA-256 RSA-2048), flags field at offset 120–123 is **0** (`00 00 00 00`).
+- Descriptors: chain partitions `recovery` (rollback index 1) and `system`
+  (rollback index 2), hash descriptors for `boot` and `dtbo`, and a hashtree
+  descriptor for `vendor`.
+- Therefore the runbook's manual patch — copy the **live phone's** backed-up
+  `vbmeta.img` and set byte at offset 123 to `0x03` (bits 0 and 1) — is
+  consistent with this stock image layout. Derive the patched file from the
+  device backup, not from the firmware zip, unless you deliberately accept
+  firmware-version mismatch risk.
+- Disabling verification is required because a custom `system` no longer
+  matches the stock chain descriptor/root digest. The stock `boot`, `recovery`,
+  `vendor`, and `dtbo` remain untouched.
+
+## Emergency fallback
+
+If fastboot/ADB is lost completely, this zip + `MT6765_Android_scatter.txt` is
+the last-resort SP Flash Tool package on a borrowed PC. Prefer SP Flash Tool
+**Download Only** (or Firmware Upgrade only if the tool/package instructions
+require it) and avoid **Format All + Download**, which can erase calibration /
+NVRAM / IMEI areas. Do not flash `preloader`, `lk`/`lk2`, `seccfg`, `nvram`,
+`nvdata`, `nvcfg`, `persist`, `proinfo`, or `protect_*` unless a specific
+recovery procedure says to; the normal GSI flow never touches them.

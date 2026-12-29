@@ -424,8 +424,12 @@ and a copy of `system.img` under clear names (for example
 
 You should not need to flash `boot` or `recovery` for this rollback because
 this runbook never touched them. If you ever do need to restore them (or the
-phone shows no fastboot/ADB at all), use the stock firmware package and
-SP Flash Tool from the borrowed PC as the emergency last resort. Do not flash
+phone shows no fastboot/ADB at all), use the stock firmware package
+(`/sdcard/Download/Infinix-Hot-7-Pro-X625D.zip`; see
+[`docs/stock-firmware-notes.md`](stock-firmware-notes.md) for verified hash,
+scatter and contents) and SP Flash Tool from the borrowed PC as the emergency
+last resort. Prefer **Download Only** in SP Flash Tool; avoid **Format All +
+Download** because it can erase NVRAM/IMEI/calibration data. Do not flash
 `preloader`/`lk`/other firmware partitions casually.
 
 ---
