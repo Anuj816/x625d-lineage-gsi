@@ -163,6 +163,8 @@ cat > .repo/local_manifests/x625d-pinned.xml <<EOF
   <project path="vendor/partner_gms" name="$PARTNER_GMS_REPO" remote="gitlab" revision="$PARTNER_GMS_SHA" />
   <remove-project name="$KERNEL_CONFIGS_PROJECT" />
   <project path="$KERNEL_CONFIGS_PROJECT" name="$KERNEL_CONFIGS_PROJECT" remote="aosp" revision="$KERNEL_CONFIGS_REV" groups="pdk" />
+  <remove-project name="$SUITE_HARNESS_PROJECT" />
+  <project path="test/suite_harness" name="$SUITE_HARNESS_PROJECT" remote="aosp" revision="$SUITE_HARNESS_REV" groups="pdk" />
 </manifest>
 EOF
 
@@ -208,11 +210,15 @@ verify_pin vendor/vndk-tests "$VENDOR_VNDK_TESTS_SHA"
 verify_pin vendor/interfaces "$VENDOR_INTERFACES_SHA"
 verify_pin vendor/magisk "$VENDOR_MAGISK_SHA"
 verify_pin vendor/partner_gms "$PARTNER_GMS_SHA"
-# -vts excludes kernel/configs; ensure the local-manifest override restored the
-# required Soong bootstrap module before spending time on patching/building.
+# -vts excludes kernel/configs and -cts excludes test/suite_harness; ensure the
+# local-manifest overrides restored the required Soong bootstrap modules before
+# spending time on patching/building.
 [ -f "$WORKDIR/build/soong/root.bp" ]
 [ -f "$WORKDIR/kernel/configs/build/Android.bp" ]
 grep -q 'name: *"kernel-config-soong-rules"' "$WORKDIR/kernel/configs/build/Android.bp"
+[ -f "$WORKDIR/test/suite_harness/build/Android.bp" ]
+grep -q 'name: *"soong-suite-harness"' "$WORKDIR/test/suite_harness/build/Android.bp"
+grep -q 'tradefed_binary_host' "$WORKDIR/test/suite_harness/build/tradefed_binary.go"
 echo "sync and pin checks passed"
 
 # ---------------------------------------------------------------------------
@@ -555,6 +561,7 @@ TOTAL_SECONDS=$(( $(date +%s) - START_EPOCH ))
   echo "vendor_partner_gms_sha=$PARTNER_GMS_SHA"
   echo "manifest_group_excludes=$MANIFEST_GROUP_EXCLUDES"
   echo "kernel_configs_override=$KERNEL_CONFIGS_PROJECT@$KERNEL_CONFIGS_REV"
+  echo "suite_harness_override=$SUITE_HARNESS_PROJECT@$SUITE_HARNESS_REV"
   echo
   echo "[provenance]"
   echo "manifest_snapshot_file=build-manifest.xml"

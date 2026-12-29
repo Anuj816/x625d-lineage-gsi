@@ -93,8 +93,13 @@ added or removed.
 - Sync: shallow + partial clone (`blob:limit=10M`), groups
   `default,-darwin,-cts,-vts`; add-ons pinned via local manifest. Because
   `-vts` would also drop `kernel/configs` (its `build/Android.bp` provides the
-  `kernel-config-soong-rules` Soong module), the local manifest removes and
-  re-adds only that project at AOSP tag `android-11.0.0_r46`.
+  `kernel-config-soong-rules` Soong module) and `-cts` would drop
+  `test/suite_harness` (its `build/Android.bp` provides the
+  `soong-suite-harness` plugin registering `tradefed_binary_host`, referenced
+  by `tools/asuite`, `test/mts`, and `test/app_compat/csuite`), the local
+  manifest removes and re-adds only those two small projects at AOSP tag
+  `android-11.0.0_r46`. The script checks both bootstrap sources before
+  building.
 - Build: 6 GB swap created by script, `GOMAXPROCS=2`, `m -j3 systemimage`,
   ccache disabled, `WITHOUT_CHECK_API=true`,
   `WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true`,
