@@ -1,0 +1,18 @@
+// Empty defaults for the VTS-only targets that Soong generates for every
+// hidl_interface. The `-vts` manifest group exclusion omits the upstream
+// projects (test/vts-testcase/hal and test/vts-testcase/fuzz) that normally
+// define these defaults, but hidl_interface still creates -vts.driver,
+// -vts.profiler and -vts.fuzzer modules that reference them. Those test
+// targets are not part of `m systemimage`; empty defaults satisfy Soong's
+// module dependency check without pulling the excluded VTS projects in.
+cc_defaults {
+    name: "VtsHalDriverDefaults",
+}
+
+cc_defaults {
+    name: "VtsHalProfilerDefaults",
+}
+
+cc_defaults {
+    name: "vts_proto_fuzzer_default",
+}

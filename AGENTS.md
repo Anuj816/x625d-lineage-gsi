@@ -101,10 +101,19 @@ Updated: 2026-12-29
   README updated. Workflow run `52499124856` dispatched 2026-12-29 10:16 UTC on
   `acaf8f5`: https://github.com/Anuj816/x625d-lineage-gsi/actions/runs/52499124856
   (watcher: `tmp/run-52499124856-watch.log`).
+- Run `52499124856` (on `acaf8f5`) failed at Soong bootstrap after ~13 min:
+  `-vts` removed `test/vts-testcase/{hal,fuzz}` so generated `hidl_interface`
+  `-vts.{driver,profiler,fuzzer}` modules had undefined defaults
+  `VtsHalDriverDefaults`, `VtsHalProfilerDefaults`, `vts_proto_fuzzer_default`
+  (all 39 errors in `tmp/run-52499124856-failed.log`).
+- Fix (local commit pending): `patches/soong-vts-stubs/Android.bp` defines the
+  three empty `cc_defaults`; `scripts/build-gsi.sh` copies it to
+  `vendor/x625d/vts-stubs/Android.bp` before build, records its SHA-256, and
+  README/pins.env document why. Does not restore VTS projects or affect image.
 
 ## Next steps / blockers
-- Monitor run `52499124856`; inspect logs/artifact/release on result; iterate on
-  failure from `tmp/run-52499124856`.
+- Commit/push stub fix, dispatch new workflow run, then monitor it; inspect
+  logs/artifact/release and iterate on next failure if any.
 - Keep AGENTS/runbook updated with final artifact names/sizes/checksums.
 - On success verify release assets/SHA/image metadata; update runbook with
   final artifact names/sizes; report exact URLs and honest unknowns to user.

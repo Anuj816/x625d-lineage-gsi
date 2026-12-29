@@ -20,6 +20,7 @@ SWAP_GB="${SWAP_GB:-6}"
 OUT_DIR="$ARTIFACT_DIR/out"
 LOG_DIR="$ARTIFACT_DIR/logs"
 VERIFY_SCRIPT="$ROOT/scripts/verify-image.sh"
+VTS_STUB_BP="$ROOT/patches/soong-vts-stubs/Android.bp"
 
 mkdir -p "$ARTIFACT_DIR"
 rm -rf "$ARTIFACT_DIR/out" "$ARTIFACT_DIR/logs"
@@ -90,6 +91,8 @@ for cmd in repo git python3 sudo setsid xz sha256sum od stat df du find sort xar
   need_cmd "$cmd"
 done
 [ -x "$VERIFY_SCRIPT" ] || [ -f "$VERIFY_SCRIPT" ]
+[ -f "$VTS_STUB_BP" ]
+VTS_STUB_SHA256="$(sha256sum "$VTS_STUB_BP" | awk '{print $1}')"
 
 # ---------------------------------------------------------------------------
 # Environment snapshot (never dump the full environment: tokens may exist).
@@ -413,6 +416,16 @@ fi
 
 stage build
 T0=$SECONDS
+# `-vts` removes test/vts-testcase/{hal,fuzz}, which provide the defaults used
+# by hidl_interface's generated -vts.* test modules. Install minimal stubs in
+# a fresh directory so Soong can analyze those unbuilt modules without pulling
+# the VTS projects back into the tree.
+mkdir -p "$WORKDIR/vendor/x625d/vts-stubs"
+cp "$VTS_STUB_BP" "$WORKDIR/vendor/x625d/vts-stubs/Android.bp"
+for vts_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default; do
+  grep -q "name: \"$vts_stub_module\"" "$WORKDIR/vendor/x625d/vts-stubs/Android.bp"
+done
+echo "installed VTS module stubs (sha256=$VTS_STUB_SHA256)"
 export WITHOUT_CHECK_API=true
 export WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true
 export DONT_DEXPREOPT_PREBUILTS=true
@@ -490,6 +503,8 @@ fi
   echo "GOMAXPROCS=${GOMAXPROCS}"
   echo "BUILD_JOBS=${BUILD_JOBS}"
   echo "BUILD_NUMBER=${BUILD_NUMBER}"
+  echo "VTS_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default"
+  echo "VTS_STUB_SHA256=${VTS_STUB_SHA256}"
 } >> "$OUT_DIR/build-flags.txt"
 tail -n 2000 "$LOG_DIR/build.log" > "$LOG_DIR/build-tail.log" 2>&1 || true
 
@@ -562,6 +577,8 @@ TOTAL_SECONDS=$(( $(date +%s) - START_EPOCH ))
   echo "manifest_group_excludes=$MANIFEST_GROUP_EXCLUDES"
   echo "kernel_configs_override=$KERNEL_CONFIGS_PROJECT@$KERNEL_CONFIGS_REV"
   echo "suite_harness_override=$SUITE_HARNESS_PROJECT@$SUITE_HARNESS_REV"
+  echo "vts_stub_android_bp=patches/soong-vts-stubs/Android.bp"
+  echo "vts_stub_sha256=$VTS_STUB_SHA256"
   echo
   echo "[provenance]"
   echo "manifest_snapshot_file=build-manifest.xml"
