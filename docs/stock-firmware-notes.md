@@ -150,6 +150,22 @@ inspected and then tried on hardware.
   `product` partitions on X625D, those directories live under
   `/system/system_ext` and `/system/product` inside the image. Verify the
   built image contains SELinux mapping 28.0, VNDK apexes and `vdc.rc`.
+- **Binder devices (binderfs incompatibility):** stock kernel has
+  `CONFIG_ANDROID_BINDER_IPC=y`, `CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"`,
+  and no `CONFIG_ANDROID_BINDERFS` (nor `CONFIG_ANDROID_BINDER_IPC_32BIT`).
+  AOSP 11 `system/core/rootdir/init.rc` mounts binderfs and symlinks
+  `/dev/{binder,hwbinder,vndbinder}` to it, which fails on a kernel without
+  binderfs. `patches/source/0001-system_core-use-ueventd-binder-nodes-without-binderfs.patch`
+  removes that block; AOSP 11 `/system/etc/ueventd.rc` keeps the stock-style
+  0666 `/dev/{binder,hwbinder,vndbinder}` rules so ueventd creates the nodes
+  from the kernel's binder devices, matching stock Android 9 behavior.
+- **Vendor init parsing:** AOSP 11 `ParseConfigDir` parses only regular files
+  directly inside one directory, sorted, without recursion. `/vendor/etc/init/*.rc`
+  is parsed, while `factory_init.rc`/`meta_init.rc` under `/vendor/etc/init/hw/`
+  are not auto-parsed; `init.mt6765.rc` is reached via
+  `import /vendor/etc/init/hw/init.${ro.hardware}.rc`. Stock rc files contain
+  no `namespace`/`enternamespace` commands. A11 `ServiceParser` ignores
+  duplicate service definitions (logs an error) unless `override` is set.
 
 ## Emergency fallback
 

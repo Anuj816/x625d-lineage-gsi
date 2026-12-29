@@ -54,3 +54,11 @@ java_library_static {
     host_supported: true,
     sdk_version: "current",
 }
+
+// Excluded cts/common/device-side/util-axt defines this static library;
+// referenced by unbuilt test modules such as PermissionController's
+// out-of-process tests that Soong still analyzes for the systemimage build.
+java_library_static {
+    name: "compatibility-device-util-axt",
+    sdk_version: "test_current",
+}

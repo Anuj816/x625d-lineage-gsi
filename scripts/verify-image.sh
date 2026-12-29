@@ -128,4 +128,21 @@ if find "$MOUNT_DIR" \( -path '*/bin/su' -o -path '*/xbin/su' \) -print -quit | 
 fi
 log "PASS no bundled PHH/Lineage su"
 
+# Stock X625D kernel has CONFIG_ANDROID_BINDER_DEVICES=y and no binderfs.
+# The GSI must let ueventd create the binder device nodes instead of mounting
+# binderfs and leaving dangling /dev symlinks.
+INIT_RC="$MOUNT_DIR/system/etc/init/hw/init.rc"
+UEVENTD_RC="$MOUNT_DIR/system/etc/ueventd.rc"
+[ -f "$INIT_RC" ] || fail "missing $INIT_RC in image"
+[ -f "$UEVENTD_RC" ] || fail "missing $UEVENTD_RC in image"
+if grep -Eq '/dev/binderfs|mount binder binder' "$INIT_RC"; then
+  fail "system init.rc still mounts binderfs (unsupported by stock kernel)"
+fi
+for binder_node in binder hwbinder vndbinder; do
+  if ! grep -Eq "^/dev/${binder_node}[[:space:]]+0666[[:space:]]" "$UEVENTD_RC"; then
+    fail "ueventd.rc missing 0666 rule for /dev/${binder_node}"
+  fi
+done
+log "PASS binder devices delegated to ueventd (no binderfs mount in init.rc)"
+
 log "VERIFICATION: PASS"

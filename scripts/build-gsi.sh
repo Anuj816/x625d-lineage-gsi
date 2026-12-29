@@ -22,6 +22,7 @@ LOG_DIR="$ARTIFACT_DIR/logs"
 VERIFY_SCRIPT="$ROOT/scripts/verify-image.sh"
 STUB_SRC_DIR="$ROOT/patches/soong-stubs"
 SOONG_STUB_BP="$STUB_SRC_DIR/Android.bp"
+SOURCE_PATCH_DIR="$ROOT/patches/source"
 
 mkdir -p "$ARTIFACT_DIR"
 rm -rf "$ARTIFACT_DIR/out" "$ARTIFACT_DIR/logs"
@@ -32,6 +33,7 @@ STAGE="init"
 START_EPOCH="$(date +%s)"
 SYNC_SECONDS=0
 PATCH_SECONDS=0
+SOURCE_PATCH_SECONDS=0
 FINALIZE_SECONDS=0
 MANIFEST_SECONDS=0
 PRUNE_SECONDS=0
@@ -54,7 +56,7 @@ on_error() {
     echo "exit_code=${rc}"
     echo "time_utc=$(date -u +%FT%TZ)"
     echo "workdir=${WORKDIR}"
-    for f in repo-init.log repo-sync.log pins-verified.txt patch.log patch-summary.txt finalize.log manifest.log build.log build-flags.txt disk-monitor.log verify-image.log image-verification.txt e2fsck.log mount.log; do
+    for f in repo-init.log repo-sync.log pins-verified.txt patch.log patch-summary.txt source-patch.log finalize.log manifest.log build.log build-flags.txt disk-monitor.log verify-image.log image-verification.txt e2fsck.log mount.log; do
       for p in "$LOG_DIR/$f" "$OUT_DIR/$f"; do
         if [ -s "$p" ]; then
           echo
@@ -94,6 +96,7 @@ done
 [ -x "$VERIFY_SCRIPT" ] || [ -f "$VERIFY_SCRIPT" ]
 [ -f "$SOONG_STUB_BP" ]
 [ -d "$STUB_SRC_DIR/json/src/com/android/json/stream" ]
+[ -d "$SOURCE_PATCH_DIR" ]
 SOONG_STUB_SHA256="$(sha256sum "$SOONG_STUB_BP" | awk '{print $1}')"
 SOONG_STUB_JSON_SHA256="$(cd "$STUB_SRC_DIR" && find json -type f -name '*.java' -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
 
@@ -362,6 +365,48 @@ fi
 PATCH_SECONDS=$((SECONDS - T0))
 echo "applied $applied_listed patches across all groups; verified $patch_commits_total commits in patched projects"
 
+# Project-specific source fixes applied after the upstream patch stack. These
+# are strict git-apply patches against pinned project commits and are recorded
+# with their SHA-256 hashes; no upstream patch is replaced or skipped here.
+stage sourcefix
+T0=$SECONDS
+: > "$LOG_DIR/source-patch.log"
+: > "$OUT_DIR/source-patches.txt"
+source_patch_count=0
+while IFS= read -r -d '' source_patch; do
+  rel="${source_patch#"$SOURCE_PATCH_DIR/"}"
+  source_patch_sha="$(sha256sum "$source_patch" | awk '{print $1}')"
+  ( cd "$WORKDIR/system/core" && git apply --check "$source_patch" && git apply "$source_patch" ) >> "$LOG_DIR/source-patch.log" 2>&1
+  printf 'source_patch=%s project=system/core sha256=%s result=applied\n' \
+    "$rel" "$source_patch_sha" >> "$OUT_DIR/source-patches.txt"
+  source_patch_count=$((source_patch_count + 1))
+done < <(find "$SOURCE_PATCH_DIR" -type f -name '*.patch' -print0 | sort -z)
+if [ "$source_patch_count" -lt 1 ]; then
+  echo "no source patches found in $SOURCE_PATCH_DIR" >&2
+  false
+fi
+# The X625D stock kernel has CONFIG_ANDROID_BINDER_DEVICES but no binderfs.
+# ueventd must create /dev/{binder,hwbinder,vndbinder} from ueventd.rc instead
+# of init mounting binderfs and leaving dangling /dev symlinks.
+for binder_node in binder hwbinder vndbinder; do
+  grep -q "^/dev/${binder_node}[[:space:]]" "$WORKDIR/system/core/rootdir/ueventd.rc"
+done
+if grep -q '/dev/binderfs\|mount binder binder' "$WORKDIR/system/core/rootdir/init.rc"; then
+  echo "binderfs setup still present in system/core/rootdir/init.rc after source patches" >&2
+  false
+fi
+SOURCE_INIT_RC_SHA256="$(sha256sum "$WORKDIR/system/core/rootdir/init.rc" | awk '{print $1}')"
+SOURCE_UEVENTD_RC_SHA256="$(sha256sum "$WORKDIR/system/core/rootdir/ueventd.rc" | awk '{print $1}')"
+{
+  echo "source_patches=$source_patch_count"
+  echo "system_core_rootdir_init_rc_sha256=$SOURCE_INIT_RC_SHA256"
+  echo "system_core_rootdir_ueventd_rc_sha256=$SOURCE_UEVENTD_RC_SHA256"
+  sed 's/^/  /' "$OUT_DIR/source-patches.txt"
+  git -C "$WORKDIR/system/core" --no-pager diff --stat
+} >> "$LOG_DIR/source-patch.log"
+SOURCE_PATCH_SECONDS=$((SECONDS - T0))
+echo "applied $source_patch_count project source patch(es); binder nodes delegated to ueventd"
+
 stage finalize
 T0=$SECONDS
 ( cd "$WORKDIR" && rm -f device/*/sepolicy/common/private/genfs_contexts )
@@ -450,7 +495,7 @@ T0=$SECONDS
 # VTS/CTS projects back.
 mkdir -p "$WORKDIR/vendor/x625d/soong-stubs"
 cp -R "$STUB_SRC_DIR/." "$WORKDIR/vendor/x625d/soong-stubs/"
-for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations; do
+for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations compatibility-device-util-axt; do
   grep -q "name: \"$soong_stub_module\"" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 done
 for json_src in JsonReader.java JsonScope.java JsonToken.java JsonWriter.java NewlineDelimitedJsonWriter.java; do
@@ -534,7 +579,7 @@ fi
   echo "GOMAXPROCS=${GOMAXPROCS}"
   echo "BUILD_JOBS=${BUILD_JOBS}"
   echo "BUILD_NUMBER=${BUILD_NUMBER}"
-  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations"
+  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations,compatibility-device-util-axt"
   echo "SOONG_STUB_SHA256=${SOONG_STUB_SHA256}"
   echo "SOONG_STUB_JSON_SHA256=${SOONG_STUB_JSON_SHA256}"
 } >> "$OUT_DIR/build-flags.txt"
@@ -631,6 +676,13 @@ TOTAL_SECONDS=$(( $(date +%s) - START_EPOCH ))
   echo "patch_groups:"
   sed 's/^/  /' "$OUT_DIR/patch-summary.txt"
   echo
+  echo "[source_fixes]"
+  echo "source_patches_file=source-patches.txt"
+  echo "source_patches_count=$source_patch_count"
+  echo "system_core_rootdir_init_rc_sha256=$SOURCE_INIT_RC_SHA256"
+  echo "system_core_rootdir_ueventd_rc_sha256=$SOURCE_UEVENTD_RC_SHA256"
+  sed 's/^/  /' "$OUT_DIR/source-patches.txt"
+  echo
   echo "[build_flags]"
   sed 's/^/  /' "$OUT_DIR/build-flags.txt"
   echo
@@ -651,6 +703,7 @@ TOTAL_SECONDS=$(( $(date +%s) - START_EPOCH ))
   echo "[timings_seconds]"
   echo "sync=$SYNC_SECONDS"
   echo "patch=$PATCH_SECONDS"
+  echo "sourcefix=$SOURCE_PATCH_SECONDS"
   echo "finalize=$FINALIZE_SECONDS"
   echo "manifest=$MANIFEST_SECONDS"
   echo "prune=$PRUNE_SECONDS"
@@ -680,7 +733,7 @@ TOTAL_SECONDS=$(( $(date +%s) - START_EPOCH ))
     echo "- Raw \`system.img\` is >= 2 GiB (the GitHub release-asset limit: ${IMAGE_SIZE_BYTES} bytes) and is available in the Actions workflow artifact instead."
   fi
   echo "- \`system.img.xz\` — xz-compressed backup/transfer image (${XZ_SIZE_BYTES} bytes)"
-  echo "- \`SHA256SUMS\`, \`build-info.txt\`, \`build-manifest.xml\`, \`applied-patches.txt\`, \`patch-overlays.txt\`, \`patch-projects.tsv\`, \`patch.log\`, \`image-verification.txt\`, \`image-props.txt\`"
+  echo "- \`SHA256SUMS\`, \`build-info.txt\`, \`build-manifest.xml\`, \`applied-patches.txt\`, \`patch-overlays.txt\`, \`patch-projects.tsv\`, \`patch.log\`, \`source-patches.txt\`, \`image-verification.txt\`, \`image-props.txt\`"
   echo
   echo "## Checksums"
   echo '```'
@@ -691,7 +744,7 @@ TOTAL_SECONDS=$(( $(date +%s) - START_EPOCH ))
   echo "## Build"
   echo "- Target: \`$TARGET_PRODUCT_FULL\`, product device \`$TARGET_DEVICE\`"
   echo "- Base manifest: \`$MANIFEST_SHA\`"
-  echo "- Patches applied strictly: $applied_listed across four upstream groups ($overlay_count forward-ported overlay(s); $patch_commits_total commits verified)"
+  echo "- Patches applied strictly: $applied_listed across four upstream groups ($overlay_count forward-ported overlay(s); $patch_commits_total commits verified); plus $source_patch_count recorded system/core source fix(es) for stock-kernel binder device nodes"
   echo "- Build flags: GApps, no bundled su, limited dexpreopt, raw ext4 systemimage"
   echo "- Filesystem verification: PASS (see \`image-verification.txt\`)"
   echo "- Build run: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Anuj816/x625d-lineage-gsi}/actions/runs/${GITHUB_RUN_ID:-local}"

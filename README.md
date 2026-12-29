@@ -117,7 +117,16 @@ added or removed.
   - the real `jsonlib` host library (`com.android.json.stream`) with its five
     source files vendored verbatim from AOSP `cts/libs/json` at
     `android-11.0.0_r46`, because `frameworks/base/tools/protologtool` is built
-    and run to generate `services.core` ProtoLog sources for `systemimage`.
+    and run to generate `services.core` ProtoLog sources for `systemimage`;
+  - an empty `compatibility-device-util-axt` static library stub
+    (`sdk_version: "test_current"`) because excluded
+    `cts/common/device-side/util-axt` normally defines it, but
+    PermissionController's unbuilt out-of-process tests still reference it.
+- After the strict upstream patch stack, `patches/source/` applies a recorded
+  project-level source fix to `system/core`: remove AOSP 11 `init.rc`'s
+  binderfs mount/symlinks and leave `/dev/{binder,hwbinder,vndbinder}` to
+  `ueventd.rc` (0666), because the X625D stock kernel has
+  `CONFIG_ANDROID_BINDER_DEVICES` but no `CONFIG_ANDROID_BINDERFS`.
 - Build: 6 GB swap created by script, `GOMAXPROCS=2`, `m -j3 systemimage`,
   ccache disabled, `WITHOUT_CHECK_API=true`,
   `WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true`,
@@ -126,9 +135,10 @@ added or removed.
 - `.repo` and all `.git` directories are deleted before compilation to fit
   runner disk; `repo manifest -r` is saved first.
 - Verification (`scripts/verify-image.sh`): rejects sparse/oversized/empty
-  images, `e2fsck -fn`, ext4 superblock check, read-only loop-mount property
-  and APK checks for Android 11 / Lineage 18.1 / `phhgsi_arm64_ab` / GApps / no
-  bundled `su`.
+  images, runs `e2fsck -fn` and the ext4 superblock check, then read-only
+  loop-mounts and checks Android 11 / Lineage 18.1 / `phhgsi_arm64_ab` /
+  GApps / no bundled `su`, no binderfs mount in init.rc, and 0666 binder node
+  rules in ueventd.rc.
 
 ## Running the CI build
 
@@ -161,9 +171,10 @@ the release step uses GitHub Actions' built-in scoped `GITHUB_TOKEN`.
 | `scripts/tests/test-verify-image.sh` | Local failure-mode tests for the verifier. |
 | `scripts/check-vintf-compat.py` | HAL-interface-level check of a VINTF device manifest against a framework compatibility matrix. |
 | `scripts/android-sparse-unsparse.py` | Streaming Android-sparse to raw image converter for offline stock-image inspection. |
-| `scripts/build-gsi.sh` | Full CI build pipeline (sync → pins → patch → finalize → manifest → prune → swap → build → verify → package). |
+| `scripts/build-gsi.sh` | Full CI build pipeline (sync → pins → patch → sourcefix → finalize → manifest → prune → swap → build → verify → package). |
 | `scripts/preflight-patches.sh` | Developer helper to clone patched projects at current branch tips, overlay `patches/fixes/`, and pre-check the 161-patch stack locally (commit counts + clean trees). |
 | `patches/fixes/` | Forward-ported copies of two upstream patches overlaid strictly before applying the pinned stack. |
+| `patches/source/` | Strict post-stack project source fixes (binderfs removal for stock kernel). |
 | `docs/flash-runbook.md` | Device pre-flight, backups, vbmeta disable, flashing, rollback. |
 | `tmp/`, `artifacts/` | Local scratch and build outputs (git-ignored). |
 

@@ -126,6 +126,7 @@ jobs:
             artifacts/out/patch-projects.tsv
             artifacts/out/patch.log
             artifacts/out/patch-summary.txt
+            artifacts/out/source-patches.txt
             artifacts/out/image-verification.txt
             artifacts/out/image-props.txt
             artifacts/out/build-flags.txt
