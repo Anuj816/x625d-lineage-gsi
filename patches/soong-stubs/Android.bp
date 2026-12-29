@@ -1,0 +1,31 @@
+// Empty defaults for Soong modules referenced by test modules that remain in
+// the tree even though the `-vts` and `-cts` manifest group exclusions omit
+// the projects that define them. None of these test targets are part of
+// `m systemimage`; empty defaults satisfy Soong's module dependency checks
+// without pulling the excluded VTS/CTS projects back into the source tree.
+
+// The excluded test/vts-testcase/hal and fuzz projects define these defaults,
+// referenced by hidl_interface's generated -vts.* test targets.
+cc_defaults {
+    name: "VtsHalDriverDefaults",
+}
+
+cc_defaults {
+    name: "VtsHalProfilerDefaults",
+}
+
+cc_defaults {
+    name: "vts_proto_fuzzer_default",
+}
+
+// Excluded test/vts/tools/build defines this default, referenced by
+// hardware/interfaces' VtsHalTargetTestDefaults.
+cc_defaults {
+    name: "vts_target_tests_defaults",
+}
+
+// Excluded cts/Android.bp defines this default, referenced by MTS
+// android_test modules in system/timezone and external/conscrypt.
+java_defaults {
+    name: "cts_defaults",
+}

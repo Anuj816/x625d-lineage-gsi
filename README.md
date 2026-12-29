@@ -99,12 +99,15 @@ added or removed.
   by `tools/asuite`, `test/mts`, and `test/app_compat/csuite`), the local
   manifest removes and re-adds only those two small projects at AOSP tag
   `android-11.0.0_r46`. The script checks both bootstrap sources before
-  building. `-vts` also removes `test/vts-testcase/{hal,fuzz}`, whose defaults
-  (`VtsHalDriverDefaults`, `VtsHalProfilerDefaults`, `vts_proto_fuzzer_default`)
-  are referenced by the `-vts.*` test targets Soong still generates for every
-  `hidl_interface`; `patches/soong-vts-stubs/Android.bp` supplies empty
-  defaults for those unbuilt test targets so the build can proceed without
-  pulling in the VTS projects.
+  building. `-vts` also removes `test/vts-testcase/{hal,fuzz}` and
+  `test/vts/tools/build`, whose defaults (`VtsHalDriverDefaults`,
+  `VtsHalProfilerDefaults`, `vts_proto_fuzzer_default`,
+  `vts_target_tests_defaults`) are referenced by unbuilt VTS targets, and
+  `-cts` removes `cts/Android.bp`, whose `cts_defaults` is referenced by
+  unbuilt MTS `android_test` modules in `system/timezone` and
+  `external/conscrypt`. `patches/soong-stubs/Android.bp` supplies empty
+  defaults for those unbuilt test modules so the build can proceed without
+  pulling in the excluded VTS/CTS projects.
 - Build: 6 GB swap created by script, `GOMAXPROCS=2`, `m -j3 systemimage`,
   ccache disabled, `WITHOUT_CHECK_API=true`,
   `WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true`,
