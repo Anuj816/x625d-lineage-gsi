@@ -2,80 +2,75 @@
 Updated: 2026-12-29
 
 ## Goal
-- Build a source-built LineageOS 18.1 (Android 11) GApps GSI `system.img`
+- Build a source-built LineageOS 18.1 (Android 11) GApps GSI raw `system.img`
   for Infinix Hot 7 Pro X625D (MT6765, A-only SAR, 6/64 GB) via free GitHub
   Actions (`Anuj816/x625d-lineage-gsi`), then flash `system` only via
-  Bugjaeger/fastboot; keep stock vendor/kernel/boot/recovery + existing
+  Bugjaeger/fastboot; preserve stock vendor/kernel/boot/recovery and existing
   recovery-partition Magisk. Never relock; verified live backups first.
 
 ## Current state (2026-12-29)
+- Target: `lineage_arm64_bgN-userdebug`, arm64 GApps SAR legacy GSI, raw ext4,
+  no bundled su, limited dexpreopt, VNDK 27/28/29.
 - Local preflight passed: 32 projects, 161 patches strictly applied, clean.
-- Committed fixes: `11c1fbf`, `acaf8f5`, `2352bc9`, `7e83042`, `f54d688`,
-  `22937c6`, `d9e18b1`, `143eae5`. `main` includes `143eae5`.
-- Run `52512956730` on `22937c6` failed 2026-12-29T11:58Z at Soong:
-  undefined `py-six`, `jsonlib`, `py-httplib2`, `py-oauth2client`,
-  `platform-test-annotations`. Log `tmp/run-52512956730-failed.log`.
-- `d9e18b1` + `143eae5` fix that: re-add AOSP r46 Python closure
-  `external/python/{six,httplib2,oauth2client,pyasn1,pyasn1-modules,rsa}`
-  (`vts,pdk` projects dropped by `-vts`), pin peeled SHAs and check
-  Android.bp files; stub `platform-test-annotations`; vendor real cts
-  `com.android.json.stream` sources as `jsonlib` because protologtool is built
-  for systemimage; README updated.
-- CI run `52519725322` dispatched 2026-12-29T12:23Z on `9fc8f4d`; watcher
-  writes `tmp/run-52519725322-watch.log`.
-- Target `lineage_arm64_bgN-userdebug`: A-only SAR, arm64 GApps, raw ext4, no
-  PHH/Lineage su, `WITH_SU=false`, limited dexpreopt; VNDK 27/28/29.
+- Commits on `main`: up to `acbb7c1` (CI run log), then `1ddd766`
+  (stub `compatibility-device-util-axt`; binderfs source patch; docs/CI
+  updates). `1ddd766` not yet CI-tested.
+- Run `52519725322` on `9fc8f4d` failed at Soong analysis:
+  `"PermissionControllerOutOfProcessTests" depends on undefined module
+  "compatibility-device-util-axt"`; log `tmp/run-52519725322-failed.log`.
+- `1ddd766` adds empty `compatibility-device-util-axt` stub
+  (`sdk_version: "test_current"`) and strict source patch
+  `patches/source/0001-system_core-use-ueventd-binder-nodes-without-binderfs.patch`
+  applied after upstream patches, recorded in `source-patches.txt`.
 - Stock facts: scatter `x625d_h623`; `system` 3,985,432,576 B, `vendor`
   738,197,504 B, boot/recovery 33,554,432 B, vbmeta 4,096 B AVB0 flags 0,
-  metadata 32 MiB, para `/misc`. Android 9, A-only SAR, ramdisk=0, VINTF
+  metadata 32 MiB, para `/misc`; Android 9 A-only SAR, ramdisk=0, VINTF
   target-level 3, VNDK 28, sepolicy 28.0, vendor fstab `forcefdeorfbe` ->
-  metadata (non-footer FDE key store).
-- Source-level compatibility (not device-tested):
-  - A11 vold/`vdc.rc` retains FDE; `mount_all` triggers `encrypt`; stock
-    fstab key_loc=metadata; first boot sets `ro.crypto.state=encrypted`,
-    `ro.crypto.type=block`.
-  - A11 init rejects vendor's old precompiled policy hash, then compiles with
-    `/system/bin/secilc` from `/system/etc/selinux/plat_sepolicy.cil` +
-    `mapping/28.0.cil` + `28.0.compat.cil` + vendor files. Verify these in the
-    built image (`plat_mapping_file`, `plat_28.0.cil`, `28.0.compat.cil`).
-  - PHH `vndk-detect` missing `nonplat_sepolicy.cil` is harmless: vendor
-    `default.prop` sets `ro.vndk.version=28`, which wins at boot and is the
-    fallback in `rw-system.sh`; MT6765 workarounds apply for vndk<=28.
-  - GSI root layout: image root has `/system`, `/system/system_ext`,
-    `/system/product`, symlinks `/system_ext -> /system/system_ext`,
-    `/product -> /system/product`, `/etc -> /system/etc`; `/vendor` dir.
-  - `scripts/check-vintf-compat.py`: FCM3 vs stock vendor manifest = all 10
-    required HAL entries satisfied at interface level (`tmp/vintf-fcm3-check.txt`).
-  - Stock boot appended DT fstab only defines `/vendor` (wait,avb);
-    `ReadFirstStageFstab()` uses DT fstab exclusively. `/vendor` avb triggers
-    `AvbHandle::Open()`; patched vbmeta with VERIFICATION_DISABLED yields
-    `kVerificationDisabled`, so `/vendor` mounts directly if bootloader is
-    unlocked (`verifiedbootstate=orange`).
+  metadata.
+- Compatibility findings (source-level, device untested):
+  - Stock kernel has binder IPC + `ANDROID_BINDER_DEVICES` but no binderfs;
+    patch removes A11 init.rc binderfs mount/symlinks; ueventd.rc creates
+    `/dev/{binder,hwbinder,vndbinder}` 0666. CI/verify checks enforce this.
+  - A11 `ParseConfigDir` is non-recursive, sorted, regular files only; vendor
+    rc has no namespace commands; duplicate services ignored unless override.
+  - A11 split SELinux compiles with `secilc` from plat policy + mapping 28.0;
+    vendor `ro.vndk.version=28` wins; FDE first boot via metadata traced
+    (`queue_fs_event` -> `vdc enablecrypto`, default password).
+  - A11 init first stage reads DT fstab only (`/vendor` wait,avb); patched
+    vbmeta + unlocked bootloader (`verifiedbootstate=orange`) needed.
+  - A11 `ro.apex.updatable=true` (mainline_system); mount namespaces set up
+    unconditionally. Stock kernel has `CONFIG_NAMESPACES=n`, `OVERLAY_FS=n`,
+    `DEVTMPFS=n`, `MEMCG=n`, `CGROUP_PIDS=n`, `CGROUP_DEVICE=n`,
+    `BLK_CGROUP=n`; impact on unshare/apexd/cgroups/lmkd/ActivityManager is a
+    critical audit item.
 - Live backups not taken; nothing flashed; boot/FDE/Magisk/hardware unknown.
 
 ## Key paths
 - `docs/superpowers/{specs,plans}/` — design spec and plan.
 - `docs/flash-runbook.md` — preflight, backups, vbmeta patch, rollback.
-- `docs/stock-firmware-notes.md` — stock firmware evidence.
+- `docs/stock-firmware-notes.md` — stock firmware + compatibility evidence.
 - `scripts/pins.env`, `scripts/build-gsi.sh` — pins and CI pipeline.
+- `patches/soong-stubs/`, `patches/source/` — excluded-module stubs and
+  strict post-stack source fixes.
 - `scripts/verify-image.sh`, `scripts/check-vintf-compat.py` — verifiers.
-- `patches/soong-stubs/` — stubs for excluded projects + vendored cts json.
-- `tmp/firmware-re/`, `artifacts/firmware-stock/` — RE evidence.
+- `tmp/firmware-re/`, `artifacts/firmware-stock/` — RE evidence (gitignored).
 
 ## Decisions / constraints
 - Strict patches (no skip/fuzz), overlay `patches/fixes/` onto pinned
-  `lineage_patches_unified`, verify commit counts + clean trees.
-- CI: ubuntu-22.04, `timeout-minutes: 350`, pinned actions, built-in
-  `GITHUB_TOKEN` (never commit/print pasted PAT; user should rotate it).
-  Prerelease tag `a11-gsi-run-${run_number}-${run_attempt}`.
+  `lineage_patches_unified`, verify commit counts + clean trees before sourcefix.
+- CI: ubuntu-22.04, 350-min timeout, pinned actions, built-in `GITHUB_TOKEN`
+  (never commit/print pasted PAT; user should rotate it). Prerelease tag
+  `a11-gsi-run-${run_number}-${run_attempt}`.
 - Never flash boot/recovery/vendor/dtbo/preloader/LK; flash `system` only;
   patched-copy vbmeta byte 123 `|=0x03`; wipe userdata/cache/metadata; erase
   `para` if stuck; never relock.
 
 ## Next steps / blockers
-- Push `143eae5` + AGENTS update, dispatch new CI run, start watcher. On new
-  Soong/build failure inspect logs, fix, push, dispatch.
-- On success: download artifact/release, verify raw ext4/SAR props/GApps/no-su/
-  SELinux mapping/VNDK 28/vdc.rc/VINTF, record SHA-256/URLs, update docs/AGENTS.
+- Push `1ddd766` + AGENTS update, dispatch CI, watch to completion. Fix any
+  next undefined module/compile error and dispatch again.
+- Finish compatibility audit: cgroups2/v1 + lmkd/ActivityManager, apexd/loop/
+  root layout/first-stage on no-ramdisk SAR, remaining vendor rc behavior.
+- On build success: download artifact/release, verify raw ext4/SAR props/GApps/
+  no-su/SELinux mapping/VNDK 28/vdc.rc/VINTF/binderfs, record SHA-256/URLs.
 - Before flashing: user must rotate PAT, complete verified live backups and
   fastboot round-trip test. Never claim boot until tested on device.
