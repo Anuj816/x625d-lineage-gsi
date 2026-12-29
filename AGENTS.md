@@ -12,7 +12,7 @@ Updated: 2026-12-29
 - Target `lineage_arm64_bgN-userdebug`: arm64 GApps SAR legacy GSI, raw ext4,
   no bundled su, limited dexpreopt, VNDK 27/28/29. Preflight: 32 projects, 161
   patches strictly applied, clean.
-- `main` = `6ed6a71` (docs; code = `bfd2f67`). CI run `52538557072` on
+- `main` = docs commits after code `bfd2f67`. CI run `52538557072` on
   `bfd2f67` started 14:12:36Z; Build GSI started 14:17:10Z, pending; watcher
   `tmp/run-52538557072-watch.log`. Earlier Soong failures fixed: 3
   platform_testing libs (`52530029860`), `py-enum34`/`metrics-helper-lib`/
