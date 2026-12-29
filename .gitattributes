@@ -1,0 +1,4 @@
+# Byte-faithful upstream mbox patch copies: trailing spaces are part of the
+# patch format (empty context lines and the "-- " signature) and must not be
+# normalized or flagged by git diff --check.
+patches/fixes/**/*.patch whitespace=-trailing-space,-blank-at-eol,-blank-at-eof,-space-before-tab

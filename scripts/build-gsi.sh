@@ -1,0 +1,635 @@
+#!/usr/bin/env bash
+# Reproducible source build of LineageOS 18.1 (Android 11) GApps GSI for the
+# Infinix Hot 7 Pro X625D. Runs on ubuntu-22.04 GitHub Actions runners.
+#
+# Strictness: any sync, pin, patch, finalize, build, or verification failure
+# fails the pipeline. Logs are collected under artifacts/logs for debugging.
+set -Eeuo pipefail
+export LC_ALL=C.UTF-8
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=pins.env
+source "$ROOT/scripts/pins.env"
+
+ARTIFACT_DIR="${ARTIFACT_DIR:-$ROOT/artifacts}"
+WORK_ROOT="${WORK_ROOT:-${RUNNER_TEMP:-$ROOT/tmp}/ci-work}"
+WORKDIR="$WORK_ROOT/lineage-18.1"
+BUILD_JOBS="${BUILD_JOBS:-3}"
+SYNC_JOBS="${SYNC_JOBS:-4}"
+SWAP_GB="${SWAP_GB:-6}"
+OUT_DIR="$ARTIFACT_DIR/out"
+LOG_DIR="$ARTIFACT_DIR/logs"
+VERIFY_SCRIPT="$ROOT/scripts/verify-image.sh"
+
+mkdir -p "$ARTIFACT_DIR"
+rm -rf "$ARTIFACT_DIR/out" "$ARTIFACT_DIR/logs"
+mkdir -p "$OUT_DIR" "$LOG_DIR"
+mkdir -p "$WORK_ROOT"
+
+STAGE="init"
+START_EPOCH="$(date +%s)"
+SYNC_SECONDS=0
+PATCH_SECONDS=0
+FINALIZE_SECONDS=0
+MANIFEST_SECONDS=0
+PRUNE_SECONDS=0
+BUILD_SECONDS=0
+VERIFY_SECONDS=0
+PACKAGE_SECONDS=0
+
+on_error() {
+  local rc=$?
+  trap - ERR
+  mkdir -p "$LOG_DIR" "$OUT_DIR"
+  for f in image-verification.txt image-props.txt all-props.txt e2fsck.log mount.log; do
+    if [ -f "$OUT_DIR/$f" ]; then
+      cp "$OUT_DIR/$f" "$LOG_DIR/$f" 2>/dev/null || true
+    fi
+  done
+  {
+    echo "BUILD FAILED"
+    echo "stage=${STAGE}"
+    echo "exit_code=${rc}"
+    echo "time_utc=$(date -u +%FT%TZ)"
+    echo "workdir=${WORKDIR}"
+    for f in repo-init.log repo-sync.log pins-verified.txt patch.log patch-summary.txt finalize.log manifest.log build.log build-flags.txt disk-monitor.log verify-image.log image-verification.txt e2fsck.log mount.log; do
+      for p in "$LOG_DIR/$f" "$OUT_DIR/$f"; do
+        if [ -s "$p" ]; then
+          echo
+          echo "===== tail ${p} ====="
+          tail -c 20000 "$p" 2>/dev/null || true
+        fi
+      done
+    done
+    echo
+    echo "===== df -h ====="
+    df -h 2>/dev/null || true
+    echo
+    echo "===== free -h ====="
+    free -h 2>/dev/null || true
+  } > "$LOG_DIR/error.log" 2>&1 || true
+  echo "ERROR: build failed at stage=${STAGE} (exit=${rc}); see $LOG_DIR/error.log" >&2
+  tail -n 60 "$LOG_DIR/error.log" >&2 || true
+  exit "$rc"
+}
+trap on_error ERR
+
+stage() {
+  STAGE="$1"
+  echo "=== [${STAGE}] $(date -u +%FT%TZ) ==="
+}
+
+need_cmd() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "ERROR: missing required command: $1" >&2
+    return 1
+  fi
+}
+
+for cmd in repo git python3 sudo setsid xz sha256sum od stat df du find sort xargs grep awk tail; do
+  need_cmd "$cmd"
+done
+[ -x "$VERIFY_SCRIPT" ] || [ -f "$VERIFY_SCRIPT" ]
+
+# ---------------------------------------------------------------------------
+# Environment snapshot (never dump the full environment: tokens may exist).
+# ---------------------------------------------------------------------------
+stage init
+REPO_VERSION="(unknown)"
+{
+  echo "started_utc=$(date -u +%FT%TZ)"
+  echo "github_workflow=${GITHUB_WORKFLOW:-}"
+  echo "github_run_id=${GITHUB_RUN_ID:-}"
+  echo "github_run_number=${GITHUB_RUN_NUMBER:-}"
+  echo "github_sha=${GITHUB_SHA:-}"
+  echo "runner_os=${ImageOS:-${RUNNER_OS:-}}"
+  echo "runner_image_version=${ImageVersion:-}"
+  echo "hostname=$(hostname)"
+  echo "uname=$(uname -a)"
+  echo "nproc=$(nproc)"
+  echo "os_release:"
+  sed 's/^/  /' /etc/os-release 2>/dev/null || true
+  echo "tool_versions:"
+  echo "  git=$(git --version 2>&1 || true)"
+  echo "  python3=$(python3 --version 2>&1 || true)"
+  echo "  java=$(java -version 2>&1 | tr '\n' ' ' || true)"
+  echo "  javac=$(javac -version 2>&1 || true)"
+  echo "  xz=$(xz --version 2>&1 | head -1 || true)"
+  echo "  e2fsck=$(e2fsck -V 2>&1 | head -1 || true)"
+  echo "disk_start:"
+  df -h | sed 's/^/  /'
+  echo "mem_start:"
+  free -h | sed 's/^/  /'
+} > "$LOG_DIR/env.log" 2>&1
+
+echo "disk before sync:"; df -h "$WORK_ROOT" | sed 's/^/  /'
+echo "mem before sync:"; free -h | sed 's/^/  /'
+
+# ---------------------------------------------------------------------------
+# Source sync
+# ---------------------------------------------------------------------------
+stage sync
+T0=$SECONDS
+rm -rf -- "${WORKDIR:?}"
+mkdir -p "$WORKDIR"
+cd "$WORKDIR"
+
+repo init \
+  -u "$BASE_MANIFEST_URL" \
+  -b "$MANIFEST_SHA" \
+  --manifest-upstream-branch="$UPSTREAM_BRANCH" \
+  --manifest-depth=1 \
+  --depth=1 \
+  --partial-clone \
+  --clone-filter=blob:limit=10M \
+  --git-lfs \
+  --no-clone-bundle \
+  -g "$MANIFEST_GROUP_EXCLUDES" \
+  > "$LOG_DIR/repo-init.log" 2>&1
+REPO_VERSION="$(repo --version 2>&1 | tr '\n' ' ' || true)"
+
+mkdir -p .repo/local_manifests
+cat > .repo/local_manifests/x625d-pinned.xml <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <remote name="gitlab" fetch="https://gitlab.com/" />
+  <project path="lineage_build_unified" name="$BUILD_UNIFIED_REPO" remote="github" revision="$BUILD_UNIFIED_SHA" />
+  <project path="lineage_patches_unified" name="$PATCHES_UNIFIED_REPO" remote="github" revision="$PATCHES_UNIFIED_SHA" />
+  <project path="device/phh/treble" name="$DEVICE_TREBLE_REPO" remote="github" revision="$DEVICE_TREBLE_SHA" />
+  <project path="vendor/hardware_overlay" name="$VENDOR_OVERLAY_REPO" remote="github" revision="$VENDOR_OVERLAY_SHA" />
+  <project path="vendor/vndk-tests" name="$VENDOR_VNDK_TESTS_REPO" remote="github" revision="$VENDOR_VNDK_TESTS_SHA" />
+  <project path="vendor/interfaces" name="$VENDOR_INTERFACES_REPO" remote="github" revision="$VENDOR_INTERFACES_SHA" />
+  <project path="vendor/magisk" name="$VENDOR_MAGISK_REPO" remote="github" revision="$VENDOR_MAGISK_SHA" />
+  <project path="vendor/partner_gms" name="$PARTNER_GMS_REPO" remote="gitlab" revision="$PARTNER_GMS_SHA" />
+</manifest>
+EOF
+
+: > "$LOG_DIR/repo-sync.log"
+sync_ok=0
+for attempt in 1 2 3; do
+  echo "repo sync attempt ${attempt} ..." | tee -a "$LOG_DIR/repo-sync.log"
+  if repo sync -c --no-tags --no-clone-bundle --fail-fast --retry-fetches=3 --optimized-fetch -j"$SYNC_JOBS" >> "$LOG_DIR/repo-sync.log" 2>&1; then
+    sync_ok=1
+    break
+  fi
+  echo "repo sync attempt ${attempt} failed" | tee -a "$LOG_DIR/repo-sync.log"
+  sleep 20
+done
+if [ "$sync_ok" -ne 1 ]; then
+  echo "repo sync failed after 3 attempts" >&2
+  false
+fi
+SYNC_SECONDS=$((SECONDS - T0))
+
+actual_manifest_head="$(git -C .repo/manifests rev-parse HEAD)"
+if [ "$actual_manifest_head" != "$MANIFEST_SHA" ]; then
+  echo "MANIFEST MISMATCH expected=$MANIFEST_SHA actual=$actual_manifest_head" | tee -a "$LOG_DIR/repo-sync.log" >&2
+  false
+fi
+printf 'PIN OK base_manifest %s\n' "$actual_manifest_head" > "$LOG_DIR/pins-verified.txt"
+
+verify_pin() {
+  local path="$1" want="$2" got
+  got="$(git -C "$WORKDIR/$path" rev-parse HEAD)"
+  if [ "$got" != "$want" ]; then
+    echo "PIN MISMATCH path=$path expected=$want actual=$got" | tee -a "$LOG_DIR/repo-sync.log" >&2
+    return 1
+  fi
+  printf 'PIN OK %s %s\n' "$path" "$got" >> "$LOG_DIR/pins-verified.txt"
+}
+
+verify_pin lineage_build_unified "$BUILD_UNIFIED_SHA"
+verify_pin lineage_patches_unified "$PATCHES_UNIFIED_SHA"
+verify_pin device/phh/treble "$DEVICE_TREBLE_SHA"
+verify_pin vendor/hardware_overlay "$VENDOR_OVERLAY_SHA"
+verify_pin vendor/vndk-tests "$VENDOR_VNDK_TESTS_SHA"
+verify_pin vendor/interfaces "$VENDOR_INTERFACES_SHA"
+verify_pin vendor/magisk "$VENDOR_MAGISK_SHA"
+verify_pin vendor/partner_gms "$PARTNER_GMS_SHA"
+echo "sync and pin checks passed"
+
+# ---------------------------------------------------------------------------
+# Apply patch stack strictly, then finalize the Treble target.
+# ---------------------------------------------------------------------------
+stage patch
+T0=$SECONDS
+APPLY_SH="$WORKDIR/lineage_build_unified/apply_patches.sh"
+[ -f "$APPLY_SH" ]
+: > "$LOG_DIR/patch.log"
+: > "$LOG_DIR/patch-summary.txt"
+: > "$OUT_DIR/applied-patches.txt"
+: > "$OUT_DIR/patch-overlays.txt"
+
+# Forward-ported fixes for upstream patches that drifted on the moving
+# lineage-18.1 branches. Each file replaces the upstream patch with the same
+# relative path; unknown target paths are a fatal error. No patches are added
+# or dropped, and all fixes are applied strictly.
+overlay_count=0
+if [ -d "$ROOT/patches/fixes" ]; then
+  while IFS= read -r -d '' fix; do
+    rel="${fix#"$ROOT/patches/fixes/"}"
+    target="$WORKDIR/lineage_patches_unified/$rel"
+    if [ ! -f "$target" ]; then
+      echo "PATCH OVERLAY TARGET MISSING: $rel" >&2
+      false
+    fi
+    upstream_sha="$(sha256sum "$target" | awk '{print $1}')"
+    fixed_sha="$(sha256sum "$fix" | awk '{print $1}')"
+    cp "$fix" "$target"
+    printf 'overlay %s upstream_sha256=%s fixed_sha256=%s\n' "$rel" "$upstream_sha" "$fixed_sha" >> "$OUT_DIR/patch-overlays.txt"
+    overlay_count=$((overlay_count + 1))
+  done < <(find "$ROOT/patches/fixes" -type f -name '*.patch' -print0 | sort -z)
+fi
+echo "applied $overlay_count forward-ported patch overlays" | tee -a "$LOG_DIR/patch.log"
+printf 'patch_overlays=%s\n' "$overlay_count" >> "$LOG_DIR/patch-summary.txt"
+sed 's/^/  /' "$OUT_DIR/patch-overlays.txt" >> "$LOG_DIR/patch-summary.txt"
+
+# Record each patched project's base commit and expected commit count so a
+# silently skipped or partially applied patch fails the build.
+python3 - "$WORKDIR/lineage_patches_unified" $PATCH_GROUPS > "$LOG_DIR/patch-expected.tsv" <<'PY'
+import os, sys
+patches = sys.argv[1]
+counts = {}
+for g in sys.argv[2:]:
+    gd = os.path.join(patches, g)
+    for proj in sorted(os.listdir(gd)):
+        pd = os.path.join(gd, proj)
+        if not os.path.isdir(pd):
+            continue
+        p = proj.replace('_', '/')
+        if p.startswith('platform/'):
+            p = p[len('platform/'):]
+        if p == 'build':
+            p = 'build/make'
+        if p == 'vendor/hardware/overlay':
+            p = 'vendor/hardware_overlay'
+        if p == 'vendor/partner/gms':
+            p = 'vendor/partner_gms'
+        n = len([f for f in os.listdir(pd) if f.endswith('.patch')])
+        if n:
+            counts[p] = counts.get(p, 0) + n
+for p, n in sorted(counts.items()):
+    print(f'{p}\t{n}')
+PY
+: > "$OUT_DIR/patch-projects.tsv"
+while IFS=$'\t' read -r p expected; do
+  base="$(git -C "$WORKDIR/$p" rev-parse HEAD)"
+  printf '%s\t%s\t%s\n' "$p" "$base" "$expected" >> "$OUT_DIR/patch-projects.tsv"
+done < "$LOG_DIR/patch-expected.tsv"
+
+expected_patches=0
+for group in $PATCH_GROUPS; do
+  group_dir="$WORKDIR/lineage_patches_unified/$group"
+  [ -d "$group_dir" ]
+  group_count="$(find "$group_dir" -mindepth 2 -maxdepth 2 -type f -name '*.patch' | wc -l | tr -d ' ')"
+  [ "$group_count" -gt 0 ]
+  expected_patches=$((expected_patches + group_count))
+  echo "=== applying $group ($group_count patches) ===" | tee -a "$LOG_DIR/patch.log"
+  ( cd "$WORKDIR" && GIT_EDITOR=true GIT_TERMINAL_PROMPT=0 GIT_CEILING_DIRECTORIES="$WORKDIR" bash "$APPLY_SH" "$group_dir" ) >> "$LOG_DIR/patch.log" 2>&1
+  for project_dir in "$group_dir"/*; do
+    [ -d "$project_dir" ] || continue
+    for patch_file in "$project_dir"/*.patch; do
+      [ -f "$patch_file" ] || continue
+      printf '%s\n' "${patch_file#"$WORKDIR/lineage_patches_unified/"}" >> "$OUT_DIR/applied-patches.txt"
+    done
+  done
+  printf 'patch_group=%s patches=%s result=ok\n' "$group" "$group_count" >> "$LOG_DIR/patch-summary.txt"
+  echo "PATCH_GROUP_OK group=$group patches=$group_count" >> "$LOG_DIR/patch.log"
+done
+applied_listed="$(wc -l < "$OUT_DIR/applied-patches.txt" | tr -d ' ')"
+if [ "$applied_listed" -ne "$expected_patches" ]; then
+  echo "APPLIED PATCH COUNT MISMATCH expected=$expected_patches listed=$applied_listed" >&2
+  false
+fi
+patch_verify_failed=0
+patch_commits_total=0
+while IFS=$'\t' read -r p base expected; do
+  actual="$(git -C "$WORKDIR/$p" rev-list --count "$base"..HEAD)"
+  patch_commits_total=$((patch_commits_total + actual))
+  if [ "$actual" -ne "$expected" ]; then
+    echo "PATCH COMMIT COUNT MISMATCH project=$p expected=$expected actual=$actual" >&2
+    patch_verify_failed=1
+  fi
+  if [ -n "$(git -C "$WORKDIR/$p" status --porcelain)" ]; then
+    echo "PATCH TREE DIRTY AFTER APPLY: $p" >&2
+    patch_verify_failed=1
+  fi
+done < "$OUT_DIR/patch-projects.tsv"
+if [ "$patch_verify_failed" -ne 0 ]; then
+  false
+fi
+PATCH_SECONDS=$((SECONDS - T0))
+echo "applied $applied_listed patches across all groups; verified $patch_commits_total commits in patched projects"
+
+stage finalize
+T0=$SECONDS
+( cd "$WORKDIR" && rm -f device/*/sepolicy/common/private/genfs_contexts )
+(
+  cd "$WORKDIR/device/phh/treble"
+  git clean -fdx
+  bash generate.sh lineage
+) > "$LOG_DIR/finalize.log" 2>&1
+TARGET_MK="$WORKDIR/device/phh/treble/${TARGET_PRODUCT}.mk"
+if [ ! -f "$TARGET_MK" ]; then
+  echo "generated target makefile missing: $TARGET_MK" >> "$LOG_DIR/finalize.log"
+  false
+fi
+grep -q "${TARGET_PRODUCT}.mk" "$WORKDIR/device/phh/treble/AndroidProducts.mk"
+FINALIZE_SECONDS=$((SECONDS - T0))
+echo "finalized target $TARGET_PRODUCT"
+
+# ---------------------------------------------------------------------------
+# Record traceable source snapshot, then strip git metadata to save disk.
+# ---------------------------------------------------------------------------
+stage manifest
+T0=$SECONDS
+( cd "$WORKDIR" && repo manifest -r -o "$OUT_DIR/build-manifest.xml" ) > "$LOG_DIR/manifest.log" 2>&1
+[ -s "$OUT_DIR/build-manifest.xml" ]
+grep -q '<manifest' "$OUT_DIR/build-manifest.xml"
+manifest_project_count="$(grep -c '<project ' "$OUT_DIR/build-manifest.xml")"
+if [ "$manifest_project_count" -lt 100 ]; then
+  echo "manifest snapshot has unexpectedly few projects: $manifest_project_count" >> "$LOG_DIR/manifest.log"
+  false
+fi
+MANIFEST_SNAPSHOT_SHA256="$(sha256sum "$OUT_DIR/build-manifest.xml" | awk '{print $1}')"
+MANIFEST_SECONDS=$((SECONDS - T0))
+echo "saved manifest snapshot: $manifest_project_count projects, sha256=$MANIFEST_SNAPSHOT_SHA256"
+
+stage prune
+T0=$SECONDS
+size_before_prune="$(du -sh "$WORKDIR" | awk '{print $1}')"
+rm -rf "$WORKDIR/.repo"
+find "$WORKDIR" -name .git -prune -exec rm -rf {} +
+size_after_prune="$(du -sh "$WORKDIR" | awk '{print $1}')"
+PRUNE_SECONDS=$((SECONDS - T0))
+df -h "$WORKDIR" | sed 's/^/  /'
+{
+  echo "workdir_size_before_prune=$size_before_prune"
+  echo "workdir_size_after_prune=$size_after_prune"
+  df -h
+} > "$LOG_DIR/prune.log" 2>&1
+echo "pruned git metadata ($size_before_prune -> $size_after_prune)"
+
+# ---------------------------------------------------------------------------
+# Build only systemimage.
+# ---------------------------------------------------------------------------
+stage swap
+if ! swapon --show 2>/dev/null | grep -q .; then
+  avail_kb="$(df --output=avail -k "$WORKDIR" | tail -1 | tr -d ' ')"
+  need_kb=$(( (SWAP_GB + 5) * 1024 * 1024 ))
+  if [ "$avail_kb" -lt "$need_kb" ]; then
+    echo "NOT ENOUGH DISK BEFORE SWAP: avail_kb=$avail_kb need_kb=$need_kb (SWAP_GB=$SWAP_GB)" >&2
+    false
+  fi
+  sudo rm -f /swapfile
+  sudo fallocate -l "${SWAP_GB}G" /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=$((SWAP_GB * 1024)) status=none
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile >/dev/null
+  sudo swapon /swapfile
+  echo "created ${SWAP_GB}G swap"
+else
+  echo "swap already active"
+fi
+free -h > "$LOG_DIR/memory-after-swap.log" 2>&1
+df -h "$WORKDIR" >> "$LOG_DIR/memory-after-swap.log" 2>&1
+avail_after_swap_kb="$(df --output=avail -k "$WORKDIR" | tail -1 | tr -d ' ')"
+if [ "$avail_after_swap_kb" -lt 10485760 ]; then
+  echo "INSUFFICIENT FREE DISK AFTER SWAP: $((avail_after_swap_kb / 1024)) MiB (< 10 GiB)" >&2
+  false
+fi
+
+stage build
+T0=$SECONDS
+export WITHOUT_CHECK_API=true
+export WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true
+export DONT_DEXPREOPT_PREBUILTS=true
+export WITH_SU=false
+export TARGET_USERIMAGES_SPARSE_EXT_DISABLED=true
+export GOMAXPROCS=2
+export CCACHE_DISABLE=1
+export USE_CCACHE=0
+export BUILD_NUMBER="${GITHUB_RUN_NUMBER:-local}"
+
+INNER_BUILD="$LOG_DIR/run-build-inner.sh"
+cat > "$INNER_BUILD" <<'EOS'
+#!/usr/bin/env bash
+set -eo pipefail
+cd "$1"
+source build/envsetup.sh
+lunch "$2"
+m -j"$3" systemimage
+EOS
+chmod +x "$INNER_BUILD"
+
+setsid bash "$INNER_BUILD" "$WORKDIR" "$TARGET_PRODUCT_FULL" "$BUILD_JOBS" > "$LOG_DIR/build.log" 2>&1 &
+BUILD_PID=$!
+MONITOR_LOG="$LOG_DIR/disk-monitor.log"
+: > "$MONITOR_LOG"
+(
+  while kill -0 "$BUILD_PID" 2>/dev/null; do
+    avail_kb="$(df --output=avail -k "$WORKDIR" | tail -1 | tr -d ' ')"
+    mem="$(free -m | awk '/^Mem:/{printf "mem_used_mb=%s mem_total_mb=%s", $3, $2} /^Swap:/{printf " swap_used_mb=%s swap_total_mb=%s", $3, $2}')"
+    printf '%s avail_kb=%s %s\n' "$(date -u +%FT%TZ)" "$avail_kb" "$mem" >> "$MONITOR_LOG"
+    if [ "$avail_kb" -lt 2097152 ]; then
+      printf '%s LOW_DISK avail_kb=%s (<2097152) killing build\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
+      kill -TERM -- "-$BUILD_PID" 2>/dev/null || kill -TERM "$BUILD_PID" 2>/dev/null || true
+      break
+    fi
+    sleep 60
+  done
+) &
+MONITOR_PID=$!
+
+set +e
+wait "$BUILD_PID"
+BUILD_RC=$?
+set -e
+kill "$MONITOR_PID" 2>/dev/null || true
+wait "$MONITOR_PID" 2>/dev/null || true
+BUILD_SECONDS=$((SECONDS - T0))
+if [ "$BUILD_RC" -ne 0 ]; then
+  echo "m systemimage failed with rc=$BUILD_RC" >> "$LOG_DIR/build.log"
+  false
+fi
+echo "build completed in ${BUILD_SECONDS}s"
+
+BUILT_IMAGE="$WORKDIR/out/target/product/$TARGET_DEVICE/system.img"
+if [ ! -f "$BUILT_IMAGE" ]; then
+  echo "expected output image missing: $BUILT_IMAGE" >> "$LOG_DIR/build.log"
+  false
+fi
+if [ -f "$WORKDIR/out/soong/dexpreopt.config" ]; then
+  cp "$WORKDIR/out/soong/dexpreopt.config" "$LOG_DIR/dexpreopt.config"
+  python3 - "$LOG_DIR/dexpreopt.config" > "$OUT_DIR/build-flags.txt" 2>/dev/null <<'PY' || true
+import json, sys
+with open(sys.argv[1]) as fh:
+    data = json.load(fh)
+for key in ("DisablePreopt", "OnlyPreoptBootImageAndSystemServer", "DontUncompressPrivAppsDex"):
+    print(f"{key}={data.get(key)}")
+PY
+fi
+{
+  echo "WITHOUT_CHECK_API=${WITHOUT_CHECK_API}"
+  echo "WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=${WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY}"
+  echo "DONT_DEXPREOPT_PREBUILTS=${DONT_DEXPREOPT_PREBUILTS}"
+  echo "WITH_SU=${WITH_SU}"
+  echo "TARGET_USERIMAGES_SPARSE_EXT_DISABLED=${TARGET_USERIMAGES_SPARSE_EXT_DISABLED}"
+  echo "GOMAXPROCS=${GOMAXPROCS}"
+  echo "BUILD_JOBS=${BUILD_JOBS}"
+  echo "BUILD_NUMBER=${BUILD_NUMBER}"
+} >> "$OUT_DIR/build-flags.txt"
+tail -n 2000 "$LOG_DIR/build.log" > "$LOG_DIR/build-tail.log" 2>&1 || true
+
+# ---------------------------------------------------------------------------
+# Verify image, free the source tree, compress and package outputs.
+# ---------------------------------------------------------------------------
+stage verify
+T0=$SECONDS
+mv "$BUILT_IMAGE" "$OUT_DIR/system.img"
+bash "$VERIFY_SCRIPT" "$OUT_DIR/system.img" "$OUT_DIR" > "$LOG_DIR/verify-image.log" 2>&1
+VERIFY_SECONDS=$((SECONDS - T0))
+IMAGE_SIZE_BYTES="$(stat -c%s "$OUT_DIR/system.img")"
+if [ "$IMAGE_SIZE_BYTES" -lt "$RELEASE_ASSET_LIMIT_BYTES" ]; then
+  RAW_RELEASE_ASSET="yes"
+else
+  RAW_RELEASE_ASSET="no"
+fi
+echo "image verified: $IMAGE_SIZE_BYTES bytes, raw_release_asset=$RAW_RELEASE_ASSET"
+
+stage package
+T0=$SECONDS
+# The image has been copied out and all source metadata saved; free the tree.
+rm -rf "$WORKDIR"
+cp "$LOG_DIR/patch.log" "$OUT_DIR/patch.log"
+cp "$LOG_DIR/patch-summary.txt" "$OUT_DIR/patch-summary.txt"
+if [ -f "$LOG_DIR/dexpreopt.config" ]; then
+  cp "$LOG_DIR/dexpreopt.config" "$OUT_DIR/dexpreopt.config"
+fi
+
+echo "compressing system.img -> system.img.xz"
+xz -T0 -3 -c "$OUT_DIR/system.img" > "$OUT_DIR/system.img.xz"
+XZ_SIZE_BYTES="$(stat -c%s "$OUT_DIR/system.img.xz")"
+(
+  cd "$OUT_DIR"
+  sha256sum system.img system.img.xz > SHA256SUMS
+)
+IMAGE_SHA256="$(sha256sum "$OUT_DIR/system.img" | awk '{print $1}')"
+XZ_SHA256="$(sha256sum "$OUT_DIR/system.img.xz" | awk '{print $1}')"
+PATCH_LOG_SHA256="$(sha256sum "$OUT_DIR/patch.log" | awk '{print $1}')"
+APPLIED_PATCHES_SHA256="$(sha256sum "$OUT_DIR/applied-patches.txt" | awk '{print $1}')"
+PACKAGE_SECONDS=$((SECONDS - T0))
+TOTAL_SECONDS=$(( $(date +%s) - START_EPOCH ))
+
+{
+  echo "project=x625d-lineage-gsi"
+  echo "built_utc=$(date -u +%FT%TZ)"
+  echo "target=$TARGET_PRODUCT_FULL"
+  echo "product_device=$TARGET_DEVICE"
+  echo "workflow_run=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Anuj816/x625d-lineage-gsi}/actions/runs/${GITHUB_RUN_ID:-local}"
+  echo "source_commit=${GITHUB_SHA:-local}"
+  echo "runner_os=${ImageOS:-${RUNNER_OS:-}}"
+  echo "runner_image_version=${ImageVersion:-}"
+  echo "repository_version=$(grep '^repo' "$LOG_DIR/repo-init.log" 2>/dev/null | head -1 || true)"
+  echo "repo_launcher=${REPO_VERSION}"
+  echo
+  echo "[pins]"
+  echo "base_manifest_url=$BASE_MANIFEST_URL"
+  echo "base_manifest_branch=$UPSTREAM_BRANCH"
+  echo "base_manifest_sha=$MANIFEST_SHA"
+  echo "base_manifest_actual_head=$actual_manifest_head"
+  echo "lineage_build_unified_sha=$BUILD_UNIFIED_SHA"
+  echo "lineage_patches_unified_sha=$PATCHES_UNIFIED_SHA"
+  echo "device_phh_treble_sha=$DEVICE_TREBLE_SHA"
+  echo "vendor_hardware_overlay_sha=$VENDOR_OVERLAY_SHA"
+  echo "vendor_vndk_tests_sha=$VENDOR_VNDK_TESTS_SHA"
+  echo "vendor_interfaces_sha=$VENDOR_INTERFACES_SHA"
+  echo "vendor_magisk_sha=$VENDOR_MAGISK_SHA"
+  echo "vendor_partner_gms_sha=$PARTNER_GMS_SHA"
+  echo "manifest_group_excludes=$MANIFEST_GROUP_EXCLUDES"
+  echo
+  echo "[provenance]"
+  echo "manifest_snapshot_file=build-manifest.xml"
+  echo "manifest_snapshot_projects=$manifest_project_count"
+  echo "manifest_snapshot_sha256=$MANIFEST_SNAPSHOT_SHA256"
+  echo "applied_patches_file=applied-patches.txt"
+  echo "applied_patches_count=$applied_listed"
+  echo "applied_patches_sha256=$APPLIED_PATCHES_SHA256"
+  echo "patch_log_file=patch.log"
+  echo "patch_log_sha256=$PATCH_LOG_SHA256"
+  echo "patch_overlays_file=patch-overlays.txt"
+  echo "patch_overlays_count=$overlay_count"
+  echo "patch_projects_file=patch-projects.tsv"
+  echo "patch_commits_total=$patch_commits_total"
+  echo "patch_groups:"
+  sed 's/^/  /' "$OUT_DIR/patch-summary.txt"
+  echo
+  echo "[build_flags]"
+  sed 's/^/  /' "$OUT_DIR/build-flags.txt"
+  echo
+  echo "[image]"
+  echo "file=system.img"
+  echo "format=raw ext4 (not Android sparse)"
+  echo "size_bytes=$IMAGE_SIZE_BYTES"
+  echo "sha256=$IMAGE_SHA256"
+  echo "xz_file=system.img.xz"
+  echo "xz_size_bytes=$XZ_SIZE_BYTES"
+  echo "xz_sha256=$XZ_SHA256"
+  echo "raw_release_asset=$RAW_RELEASE_ASSET"
+  echo "device_system_partition_limit_bytes=$SYSTEM_PARTITION_BYTES"
+  echo "release_asset_limit_bytes=$RELEASE_ASSET_LIMIT_BYTES"
+  echo "verification=see image-verification.txt"
+  echo "image_props_file=image-props.txt"
+  echo
+  echo "[timings_seconds]"
+  echo "sync=$SYNC_SECONDS"
+  echo "patch=$PATCH_SECONDS"
+  echo "finalize=$FINALIZE_SECONDS"
+  echo "manifest=$MANIFEST_SECONDS"
+  echo "prune=$PRUNE_SECONDS"
+  echo "build=$BUILD_SECONDS"
+  echo "verify=$VERIFY_SECONDS"
+  echo "package=$PACKAGE_SECONDS"
+  echo "total=$TOTAL_SECONDS"
+  echo
+  echo "[image_props]"
+  sed 's/^/  /' "$OUT_DIR/image-props.txt"
+  echo
+  echo "[environment]"
+  sed 's/^/  /' "$LOG_DIR/env.log"
+} > "$OUT_DIR/build-info.txt"
+
+{
+  echo "# LineageOS 18.1 (Android 11) GApps GSI — prerelease"
+  echo
+  echo "Experimental source-built \`${TARGET_PRODUCT_FULL}\` GSI for the Infinix Hot 7 Pro X625D (MT6765, A-only system-as-root, 6/64 GB)."
+  echo
+  echo "**Not guaranteed to boot or be perfect.** Read [\`docs/flash-runbook.md\`](https://github.com/Anuj816/x625d-lineage-gsi/blob/main/docs/flash-runbook.md) and complete backups before flashing. Flash \`system\` only; never flash boot, recovery, vendor, DTBO, preloader or LK; never relock."
+  echo
+  echo "## Assets"
+  if [ "$RAW_RELEASE_ASSET" = "yes" ]; then
+    echo "- \`system.img\` — raw ext4 image, directly flashable via fastboot/Bugjaeger (${IMAGE_SIZE_BYTES} bytes)"
+  else
+    echo "- Raw \`system.img\` is >= 2 GiB (the GitHub release-asset limit: ${IMAGE_SIZE_BYTES} bytes) and is available in the Actions workflow artifact instead."
+  fi
+  echo "- \`system.img.xz\` — xz-compressed backup/transfer image (${XZ_SIZE_BYTES} bytes)"
+  echo "- \`SHA256SUMS\`, \`build-info.txt\`, \`build-manifest.xml\`, \`applied-patches.txt\`, \`patch-overlays.txt\`, \`patch-projects.tsv\`, \`patch.log\`, \`image-verification.txt\`, \`image-props.txt\`"
+  echo
+  echo "## Checksums"
+  echo '```'
+  echo "$IMAGE_SHA256  system.img"
+  echo "$XZ_SHA256  system.img.xz"
+  echo '```'
+  echo
+  echo "## Build"
+  echo "- Target: \`$TARGET_PRODUCT_FULL\`, product device \`$TARGET_DEVICE\`"
+  echo "- Base manifest: \`$MANIFEST_SHA\`"
+  echo "- Patches applied strictly: $applied_listed across four upstream groups ($overlay_count forward-ported overlay(s); $patch_commits_total commits verified)"
+  echo "- Build flags: GApps, no bundled su, limited dexpreopt, raw ext4 systemimage"
+  echo "- Filesystem verification: PASS (see \`image-verification.txt\`)"
+  echo "- Build run: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Anuj816/x625d-lineage-gsi}/actions/runs/${GITHUB_RUN_ID:-local}"
+  echo
+  echo "This is an untested-on-device baseline. Magisk root on Android 11, hardware functionality, and bootability are unknown until tested on the phone."
+} > "$OUT_DIR/RELEASE_NOTES.md"
+
+echo "PACKAGE COMPLETE: raw=$IMAGE_SIZE_BYTES bytes xz=$XZ_SIZE_BYTES bytes total_seconds=$TOTAL_SECONDS"
+ls -lh "$OUT_DIR" | sed 's/^/  /'

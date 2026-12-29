@@ -1,0 +1,149 @@
+name: Build LineageOS 18.1 GApps GSI
+
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: x625d-a11-gsi
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build lineage_arm64_bgN systemimage
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    steps:
+      - name: Checkout build tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@cf1e78c50ca91e757bab3edc229027eebfc07871
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+          preinstalled-runtimes: false
+
+      - name: Report runner resources
+        run: |
+          set -euo pipefail
+          echo "CPU count: $(nproc)"
+          free -h
+          df -h
+          df -i
+
+      - name: Install Android 11 build dependencies
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl e2fsprogs erofs-utils file flex \
+            g++-multilib gcc-multilib git git-lfs gnupg gperf imagemagick kmod \
+            lib32ncurses-dev lib32readline-dev lib32z1-dev libc6:i386 \
+            libdw-dev libelf-dev libgnutls28-dev liblz4-tool libncurses5 \
+            libncurses5-dev libncurses5:i386 libsdl1.2-dev libssl-dev \
+            libstdc++6:i386 libtinfo5 libxml2 libxml2-utils lz4 lzop \
+            openjdk-11-jdk pngcrush protobuf-compiler python3 python3-protobuf \
+            python-is-python3 \
+            rsync schedtool squashfs-tools unzip vim-common xsltproc xxd \
+            xz-utils zip zlib1g-dev zlib1g:i386
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
+
+      - name: Install repo tool and configure git
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          {
+            echo "/usr/lib/jvm/java-11-openjdk-amd64/bin"
+            echo "$HOME/bin"
+          } >> "$GITHUB_PATH"
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@users.noreply.github.com"
+          git config --global color.ui false
+          git lfs install --skip-repo
+          echo "JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64" >> "$GITHUB_ENV"
+          java -version
+          "$HOME/bin/repo" --version
+
+      - name: Build GSI
+        id: build
+        env:
+          BUILD_JOBS: "3"
+          SYNC_JOBS: "4"
+          SWAP_GB: "6"
+        run: bash scripts/build-gsi.sh
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-logs-${{ github.run_number }}-${{ github.run_attempt }}
+          path: artifacts/logs/
+          if-no-files-found: warn
+          retention-days: 14
+          compression-level: 6
+
+      - name: Upload verified GSI artifact
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: x625d-lineage-18.1-arm64-bgN-run-${{ github.run_number }}-${{ github.run_attempt }}
+          path: artifacts/out/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 1
+
+      - name: Publish prerelease
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: a11-gsi-run-${{ github.run_number }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          gh --version
+          ls -lh artifacts/out
+          raw_size="$(stat -c%s artifacts/out/system.img)"
+          assets=(
+            artifacts/out/system.img.xz
+            artifacts/out/SHA256SUMS
+            artifacts/out/build-info.txt
+            artifacts/out/build-manifest.xml
+            artifacts/out/applied-patches.txt
+            artifacts/out/patch-overlays.txt
+            artifacts/out/patch-projects.tsv
+            artifacts/out/patch.log
+            artifacts/out/patch-summary.txt
+            artifacts/out/image-verification.txt
+            artifacts/out/image-props.txt
+            artifacts/out/build-flags.txt
+            artifacts/out/RELEASE_NOTES.md
+          )
+          if [ -f artifacts/out/dexpreopt.config ]; then
+            assets+=(artifacts/out/dexpreopt.config)
+          fi
+          if [ "$raw_size" -lt 2147483648 ]; then
+            echo "Including raw system.img ($raw_size bytes) in release"
+            assets+=(artifacts/out/system.img)
+          else
+            echo "Raw system.img is $raw_size bytes (>= 2 GiB release-asset limit); omitting from release (still in workflow artifact)"
+          fi
+          gh release create "$TAG" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "LineageOS 18.1 GApps GSI — run #${{ github.run_number }} attempt ${{ github.run_attempt }}" \
+            --prerelease \
+            --notes-file artifacts/out/RELEASE_NOTES.md
+          echo "Prerelease published: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
