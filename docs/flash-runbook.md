@@ -50,7 +50,7 @@ fix it or roll back plan; do not improvise partitions.
 | Backup integrity | SHA-256 recorded, file size equals the device-reported partition size, and magic checks pass (see §2). |
 | Root | Normal boot has working root: `su -c id` reports `uid=0(root)`. |
 | Fastboot | Bugjaeger can reboot to fastboot, run `fastboot getvar product` (or show device info), **and reboot back to system**. Test this before flashing. |
-| Host storage | Host phone has room for the backups (~4 GiB), the GSI raw image (~2–3 GiB), and a second copy (8–10 GiB free recommended). X625D `/sdcard` needs ~4 GiB free for temporary dumps before pulling. |
+| Host storage | Host phone has room for the backups (~4.8 GiB), the GSI raw image (~2 GiB), and a second copy (10–12 GiB free recommended). X625D `/sdcard` needs ~5 GiB free for temporary dumps before pulling. |
 | Data | Personal data on X625D is backed up; userdata/cache/metadata will be erased. |
 | Payload | Raw `system.img` downloaded and checksum/size verified; `vbmeta_noverify.img` prepared and verified (§3). |
 | No-buttons plan | You know how to get to fastboot from normal boot and what you will try if the phone bootloops. |
@@ -131,9 +131,13 @@ for p in boot recovery vbmeta vendor system para metadata userdata cache; do
 done
 ```
 
-Expected approximate sizes (confirm against device output): `system`
-3,221,225,472 B, `vendor` 805,306,368 B, `boot` and `recovery` 33,554,432 B,
-`metadata` 32 MiB, `para` 512 KiB. Write down the numbers.
+Expected sizes from the stock `MT6765_Android_scatter.txt` (`x625d_h623`,
+2020-09-17) — **confirm against the live device output**: `system`
+0xed8ce000 = 3,985,432,576 B (~3.71 GiB), `vendor` 0x2c000000 = 738,197,504 B
+(~704 MiB), `boot` and `recovery` 33,554,432 B each, `vbmeta` partition
+0xf32000 (15,929,344 B; the stock image itself is 4,096 B), `metadata` 32 MiB,
+`para` 512 KiB. Write down the numbers. If the device differs, prefer the
+live device values and stop to understand why before flashing.
 
 ### 2.3 Test fastboot round-trip before touching anything
 
@@ -174,8 +178,9 @@ dd if=/dev/block/by-name/metadata of=/sdcard/x625d-backup/metadata.img bs=1M
 ```
 
 Notes:
-- `system` is ~3 GiB and `vendor` ~768 MiB, so this needs ~4 GiB free on
-  `/sdcard` and several minutes.
+- `system` is ~3.71 GiB and `vendor` ~704 MiB, so the dumps total ~4.4 GiB
+  (~4.8 GiB with `metadata`); this needs ~5 GiB free on `/sdcard` and several
+  minutes.
 - Do not interrupt `dd`. Check that each file was created.
 
 ### 3.2 Verify each dump on the device
@@ -240,7 +245,9 @@ copy on the X625D alone is not a backup because userdata will be wiped.
 ### 3.4 Prepare `vbmeta_noverify.img` while backups are on `/sdcard`
 
 The X625D needs verity/verification disabled for a custom system image
-(per the X625D BoardConfig note). Fastboot's
+(per the X625D BoardConfig note; stock `vbmeta.img` in the firmware package was
+inspected and its flags field at offset 120–123 is zero, with descriptors for
+`boot`, `dtbo`, `vendor`, and chained `system`/`recovery`). Fastboot's
 `--disable-verity --disable-verification` flags set bits 0 and 1 of the AVB
 flags field at offset 120–123 (big-endian); the byte that carries those bits is
 **offset 123**.

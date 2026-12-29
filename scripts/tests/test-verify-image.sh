@@ -35,7 +35,7 @@ printf '\x3a\xff\x26\xed' > "$TESTS_DIR/sparse.img"
 truncate -s 1048576 "$TESTS_DIR/sparse.img"
 expect_fail sparse "Android sparse image detected" "$TESTS_DIR/sparse.img"
 
-truncate -s 3221225473 "$TESTS_DIR/oversized.img"
+truncate -s 3985432577 "$TESTS_DIR/oversized.img"
 expect_fail oversized "exceeds device maximum" "$TESTS_DIR/oversized.img"
 
 echo "ALL VERIFY FAILURE-MODE TESTS PASSED"

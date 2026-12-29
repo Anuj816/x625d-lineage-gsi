@@ -161,6 +161,8 @@ cat > .repo/local_manifests/x625d-pinned.xml <<EOF
   <project path="vendor/interfaces" name="$VENDOR_INTERFACES_REPO" remote="github" revision="$VENDOR_INTERFACES_SHA" />
   <project path="vendor/magisk" name="$VENDOR_MAGISK_REPO" remote="github" revision="$VENDOR_MAGISK_SHA" />
   <project path="vendor/partner_gms" name="$PARTNER_GMS_REPO" remote="gitlab" revision="$PARTNER_GMS_SHA" />
+  <remove-project name="$KERNEL_CONFIGS_PROJECT" />
+  <project path="$KERNEL_CONFIGS_PROJECT" name="$KERNEL_CONFIGS_PROJECT" remote="aosp" revision="$KERNEL_CONFIGS_REV" groups="pdk" />
 </manifest>
 EOF
 
@@ -206,6 +208,11 @@ verify_pin vendor/vndk-tests "$VENDOR_VNDK_TESTS_SHA"
 verify_pin vendor/interfaces "$VENDOR_INTERFACES_SHA"
 verify_pin vendor/magisk "$VENDOR_MAGISK_SHA"
 verify_pin vendor/partner_gms "$PARTNER_GMS_SHA"
+# -vts excludes kernel/configs; ensure the local-manifest override restored the
+# required Soong bootstrap module before spending time on patching/building.
+[ -f "$WORKDIR/build/soong/root.bp" ]
+[ -f "$WORKDIR/kernel/configs/build/Android.bp" ]
+grep -q 'name: *"kernel-config-soong-rules"' "$WORKDIR/kernel/configs/build/Android.bp"
 echo "sync and pin checks passed"
 
 # ---------------------------------------------------------------------------
@@ -486,7 +493,8 @@ tail -n 2000 "$LOG_DIR/build.log" > "$LOG_DIR/build-tail.log" 2>&1 || true
 stage verify
 T0=$SECONDS
 mv "$BUILT_IMAGE" "$OUT_DIR/system.img"
-bash "$VERIFY_SCRIPT" "$OUT_DIR/system.img" "$OUT_DIR" > "$LOG_DIR/verify-image.log" 2>&1
+MAX_RAW_BYTES="$SYSTEM_PARTITION_BYTES" RELEASE_LIMIT_BYTES="$RELEASE_ASSET_LIMIT_BYTES" \
+  bash "$VERIFY_SCRIPT" "$OUT_DIR/system.img" "$OUT_DIR" > "$LOG_DIR/verify-image.log" 2>&1
 VERIFY_SECONDS=$((SECONDS - T0))
 IMAGE_SIZE_BYTES="$(stat -c%s "$OUT_DIR/system.img")"
 if [ "$IMAGE_SIZE_BYTES" -lt "$RELEASE_ASSET_LIMIT_BYTES" ]; then
@@ -546,6 +554,7 @@ TOTAL_SECONDS=$(( $(date +%s) - START_EPOCH ))
   echo "vendor_magisk_sha=$VENDOR_MAGISK_SHA"
   echo "vendor_partner_gms_sha=$PARTNER_GMS_SHA"
   echo "manifest_group_excludes=$MANIFEST_GROUP_EXCLUDES"
+  echo "kernel_configs_override=$KERNEL_CONFIGS_PROJECT@$KERNEL_CONFIGS_REV"
   echo
   echo "[provenance]"
   echo "manifest_snapshot_file=build-manifest.xml"

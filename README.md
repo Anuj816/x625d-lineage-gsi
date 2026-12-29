@@ -90,7 +90,10 @@ added or removed.
   launcher, git-lfs; `free-disk-space` removes unneeded SDK/runtime/large-package
   content.
 - Sync: shallow + partial clone (`blob:limit=10M`), groups
-  `default,-darwin,-cts,-vts`; add-ons pinned via local manifest.
+  `default,-darwin,-cts,-vts`; add-ons pinned via local manifest. Because
+  `-vts` would also drop `kernel/configs` (its `build/Android.bp` provides the
+  `kernel-config-soong-rules` Soong module), the local manifest removes and
+  re-adds only that project at AOSP tag `android-11.0.0_r46`.
 - Build: 6 GB swap created by script, `GOMAXPROCS=2`, `m -j3 systemimage`,
   ccache disabled, `WITHOUT_CHECK_API=true`,
   `WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true`,
@@ -154,9 +157,11 @@ bash scripts/tests/test-verify-image.sh
 - **Runner limits:** ~6 h job limit and tight disk/RAM; sync, build time, or
   disk exhaustion can fail a run. The workflow logs resources and aborts the
   build if free disk drops below 2 GiB.
-- **Image size:** raw `system.img` must be under the 2 GiB release-asset limit
-  for direct download; otherwise it is only in the workflow artifact (or
-  requires `.xz` decompression).
+- **Image size:** the stock scatter reports a 3,985,432,576 B `system`
+  partition, but upstream `phhgsi_arm64_ab` sets a 2,147,483,648 B image size
+  (32 MiB reserved). Raw `system.img` must be under the 2 GiB release-asset
+  limit for direct download; an image of exactly 2 GiB or larger is only in
+  the workflow artifact (or requires `.xz` decompression).
 - **Dexpreopt:** only boot image + system server preopt is requested;
   Lineage 18.1 `core/board_config.mk` forces `WITH_DEXPREOPT := true` on Linux,
   so exact dexpreopt behavior is recorded in `dexpreopt.config`/`build-flags.txt`.

@@ -23,7 +23,30 @@ Updated: 2026-12-29
 - Two upstream patches required forward-ports for 2026-12 drift; fixed copies
   in `patches/fixes/` are overlaid by `scripts/build-gsi.sh` (logged in
   `patch-overlays.txt`) and by `scripts/preflight-patches.sh`.
-- Repo not created on GitHub yet; files staged, no commits yet.
+- Public repo created and pushed: `Anuj816/x625d-lineage-gsi`, branch `main`,
+  commit `9277ab8e96591c05a7fa6baa97df7ad0dbd1cf47`.
+- CI run `52426664976` failed at `Build GSI` (15m24s): Soong minibootstrap
+  `hardware/interfaces/compatibility_matrices/build/Android.bp` needed module
+  `kernel-config-soong-rules`; `-vts` excluded `kernel/configs`.
+  Logs: `tmp/run-52426664976/`, `tmp/run-52426664976-failed.log`.
+- Fix (local commit pending): local manifest `<remove-project name="kernel/configs">`
+  + re-add at AOSP `refs/tags/android-11.0.0_r46`, `groups="pdk"`; guard checks
+  source file/module after sync. Verified with repo manifest: `-vts` still
+  excludes all 31 VTS projects, output 827 projects, `kernel/configs` present
+  and synced; file defines `kernel-config-soong-rules`.
+- Stock firmware located and analyzed read-only:
+  `/sdcard/Download/Infinix-Hot-7-Pro-X625D.zip` (2.1 GB, SHA-256
+  `1d7875425a231c6f57ba23ef603366c6654b3d1e5ac09f1e374c86756e0f7df8`),
+  scatter project `x625d_h623` (2020-09-17). Extracted key images to
+  `artifacts/firmware-stock/` (git-ignored). Verified `system` 0xed8ce000 =
+  3,985,432,576 B (~3.71 GiB; previous 3 GiB assumption was wrong), `vendor`
+  0x2c000000 = 738,197,504 B (~704 MiB), boot/recovery 33,554,432 B, vbmeta
+  partition 0xf32000, stock `vbmeta.img` 4,096 B AVB0 with flags 0 at
+  offset 120–123 (byte 123 patch valid; chains recovery+system, hashes
+  boot/dtbo, hashtree vendor). Stock boot/recovery = Android header v1, kernel
+  4.9.117+; stock vendor = Android 9, `ro.vndk.version=28`,
+  `first_api_level=28`, VINTF target-level 3. `pins.env`, verifier max and
+  runbook updated to firmware partition sizes (`SYSTEM_PARTITION_BYTES=3985432576`).
 - Target: `lineage_arm64_bgN-userdebug` (raw ext4, GApps, no PHH/Lineage su).
   Pins in `scripts/pins.env`; base manifest `59af7b66...`; patch groups
   2+129+12+18 = 161, strict fatal order.
@@ -63,10 +86,11 @@ Updated: 2026-12-29
   pasted PAT must be rotated by user.
 
 ## Next steps / blockers
-- Commit staged files, create public repo `Anuj816/x625d-lineage-gsi` via `gh`
-  and push `main`.
-- Dispatch `build-a11-gsi.yml`; monitor run; iterate from logs on failure.
+- Commit/push the `kernel/configs` fix + firmware facts, dispatch new workflow
+  run, monitor.
 - On success verify release assets/SHA/image metadata; update runbook with
   final artifact names/sizes; report exact URLs and honest unknowns to user.
-- Unknowns: CI time/disk fit; raw image <2 GiB; build after `.git` prune;
-  dexpreopt behavior; boot/hardware and Magisk root on Android 11.
+- Unknowns: CI time/disk fit; GApps fit under 2 GiB board image cap and raw
+  image exact size; dexpreopt behavior; Android 11 system with Android 9/VNDK 28
+  vendor compatibility; boot/hardware and recovery-partition Magisk root on A11.
+- Consider pre-staging verified backup commands; user must run flash gates.
