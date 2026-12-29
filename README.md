@@ -105,9 +105,11 @@ added or removed.
   `vts_target_tests_defaults`) are referenced by unbuilt VTS targets, and
   `-cts` removes `cts/Android.bp`, whose `cts_defaults` is referenced by
   unbuilt MTS `android_test` modules in `system/timezone` and
-  `external/conscrypt`. `patches/soong-stubs/Android.bp` supplies empty
-  defaults for those unbuilt test modules so the build can proceed without
-  pulling in the excluded VTS/CTS projects.
+  `external/conscrypt`, and whose `cts_error_prone_rules` is referenced by
+  the host utilities in the restored `test/suite_harness`.
+  `patches/soong-stubs/Android.bp` supplies empty defaults for those unbuilt
+  test modules so the build can proceed without pulling in the excluded
+  VTS/CTS projects.
 - Build: 6 GB swap created by script, `GOMAXPROCS=2`, `m -j3 systemimage`,
   ccache disabled, `WITHOUT_CHECK_API=true`,
   `WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true`,

@@ -418,12 +418,12 @@ stage build
 T0=$SECONDS
 # `-vts` removes test/vts* projects that provide vts_target_tests_defaults and
 # the defaults used by hidl_interface's generated -vts.* test modules; `-cts`
-# removes cts/Android.bp that provides cts_defaults. Install minimal empty
-# stubs in a fresh directory so Soong can analyze those unbuilt test modules
-# without pulling the excluded VTS/CTS projects back into the tree.
+# removes cts/Android.bp that provides cts_defaults and cts_error_prone_rules.
+# Install minimal empty stubs in a fresh directory so Soong can analyze those
+# unbuilt test modules without pulling the excluded VTS/CTS projects back.
 mkdir -p "$WORKDIR/vendor/x625d/soong-stubs"
 cp "$SOONG_STUB_BP" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
-for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults; do
+for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules; do
   grep -q "name: \"$soong_stub_module\"" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 done
 echo "installed excluded-project Soong defaults stubs (sha256=$SOONG_STUB_SHA256)"
@@ -504,7 +504,7 @@ fi
   echo "GOMAXPROCS=${GOMAXPROCS}"
   echo "BUILD_JOBS=${BUILD_JOBS}"
   echo "BUILD_NUMBER=${BUILD_NUMBER}"
-  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults"
+  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules"
   echo "SOONG_STUB_SHA256=${SOONG_STUB_SHA256}"
 } >> "$OUT_DIR/build-flags.txt"
 tail -n 2000 "$LOG_DIR/build.log" > "$LOG_DIR/build-tail.log" 2>&1 || true

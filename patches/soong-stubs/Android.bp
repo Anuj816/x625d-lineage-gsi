@@ -29,3 +29,10 @@ cc_defaults {
 java_defaults {
     name: "cts_defaults",
 }
+
+// Same excluded cts/Android.bp; referenced by the host-side compatibility
+// libraries in test/suite_harness (re-added for its soong-suite-harness
+// bootstrap plugin).
+java_defaults {
+    name: "cts_error_prone_rules",
+}
