@@ -119,8 +119,10 @@ added or removed.
     `android-11.0.0_r46`, because `frameworks/base/tools/protologtool` is built
     and run to generate `services.core` ProtoLog sources for `systemimage`;
   - empty test-library stubs for modules removed by `-cts`: `metrics-helper-lib`
-    (excluded `platform_testing/libraries/metrics-helper`) and `cts-install-lib`
-    (excluded `cts/libs/install`), both `sdk_version: "test_current"`;
+    (excluded `platform_testing/libraries/metrics-helper`), `cts-install-lib`
+    (excluded `cts/libs/install`), and `print-test-util-lib` (excluded
+    `cts/tests/tests/print/printTestUtilLib`), all `sdk_version:
+    "test_current"`;
   - an empty `compatibility-device-util-axt` static library stub
     (`sdk_version: "test_current"`) because excluded
     `cts/common/device-side/util-axt` normally defines it, but

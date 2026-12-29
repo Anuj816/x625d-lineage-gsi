@@ -489,15 +489,15 @@ stage build
 T0=$SECONDS
 # `-vts` removes test/vts* projects that provide vts_target_tests_defaults and
 # the defaults used by hidl_interface's generated -vts.* test modules; `-cts`
-# removes cts/Android.bp, cts/libs/json/Android.bp, and the entire
-# platform_testing project (cts_defaults, cts_error_prone_rules, jsonlib,
-# platform-test-annotations, collector-device-lib-platform, flickerlib,
-# app-helpers-core). Install minimal empty stubs in a fresh directory so Soong
-# can analyze those unbuilt modules without pulling the excluded VTS/CTS
-# projects back.
+# removes cts/Android.bp, cts/libs/json/Android.bp, cts print test util, and the
+# entire platform_testing project (cts_defaults, cts_error_prone_rules, jsonlib,
+# print-test-util-lib, platform-test-annotations, collector-device-lib-platform,
+# flickerlib, app-helpers-core). Install minimal empty stubs in a fresh
+# directory so Soong can analyze those unbuilt modules without pulling the
+# excluded VTS/CTS projects back.
 mkdir -p "$WORKDIR/vendor/x625d/soong-stubs"
 cp -R "$STUB_SRC_DIR/." "$WORKDIR/vendor/x625d/soong-stubs/"
-for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib collector-device-lib-platform flickerlib app-helpers-core; do
+for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib print-test-util-lib collector-device-lib-platform flickerlib app-helpers-core; do
   grep -q "name: \"$soong_stub_module\"" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 done
 for json_src in JsonReader.java JsonScope.java JsonToken.java JsonWriter.java NewlineDelimitedJsonWriter.java; do
@@ -581,7 +581,7 @@ fi
   echo "GOMAXPROCS=${GOMAXPROCS}"
   echo "BUILD_JOBS=${BUILD_JOBS}"
   echo "BUILD_NUMBER=${BUILD_NUMBER}"
-  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,collector-device-lib-platform,flickerlib,app-helpers-core"
+  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,print-test-util-lib,collector-device-lib-platform,flickerlib,app-helpers-core"
   echo "SOONG_STUB_SHA256=${SOONG_STUB_SHA256}"
   echo "SOONG_STUB_JSON_SHA256=${SOONG_STUB_JSON_SHA256}"
 } >> "$OUT_DIR/build-flags.txt"

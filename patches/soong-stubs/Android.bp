@@ -77,6 +77,13 @@ java_library {
     sdk_version: "test_current",
 }
 
+// Excluded cts (cts/tests/tests/print/printTestUtilLib) defines this library;
+// referenced by unbuilt PrintSpoolerOutOfProcessTests in frameworks/base.
+java_library {
+    name: "print-test-util-lib",
+    sdk_version: "test_current",
+}
+
 // -cts excludes the entire platform_testing project. These three libraries
 // it defines are referenced by unbuilt frameworks/base test modules that
 // remain in the tree (MultiUserPerfTests and FlickerTests). Match their
