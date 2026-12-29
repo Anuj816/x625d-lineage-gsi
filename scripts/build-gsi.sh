@@ -20,7 +20,8 @@ SWAP_GB="${SWAP_GB:-6}"
 OUT_DIR="$ARTIFACT_DIR/out"
 LOG_DIR="$ARTIFACT_DIR/logs"
 VERIFY_SCRIPT="$ROOT/scripts/verify-image.sh"
-SOONG_STUB_BP="$ROOT/patches/soong-stubs/Android.bp"
+STUB_SRC_DIR="$ROOT/patches/soong-stubs"
+SOONG_STUB_BP="$STUB_SRC_DIR/Android.bp"
 
 mkdir -p "$ARTIFACT_DIR"
 rm -rf "$ARTIFACT_DIR/out" "$ARTIFACT_DIR/logs"
@@ -92,7 +93,9 @@ for cmd in repo git python3 sudo setsid xz sha256sum od stat df du find sort xar
 done
 [ -x "$VERIFY_SCRIPT" ] || [ -f "$VERIFY_SCRIPT" ]
 [ -f "$SOONG_STUB_BP" ]
+[ -d "$STUB_SRC_DIR/json/src/com/android/json/stream" ]
 SOONG_STUB_SHA256="$(sha256sum "$SOONG_STUB_BP" | awk '{print $1}')"
+SOONG_STUB_JSON_SHA256="$(cd "$STUB_SRC_DIR" && find json -type f -name '*.java' -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
 
 # ---------------------------------------------------------------------------
 # Environment snapshot (never dump the full environment: tokens may exist).
@@ -446,11 +449,14 @@ T0=$SECONDS
 # so Soong can analyze those unbuilt modules without pulling the excluded
 # VTS/CTS projects back.
 mkdir -p "$WORKDIR/vendor/x625d/soong-stubs"
-cp "$SOONG_STUB_BP" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
+cp -R "$STUB_SRC_DIR/." "$WORKDIR/vendor/x625d/soong-stubs/"
 for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations; do
   grep -q "name: \"$soong_stub_module\"" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 done
-echo "installed excluded-project Soong defaults stubs (sha256=$SOONG_STUB_SHA256)"
+for json_src in JsonReader.java JsonScope.java JsonToken.java JsonWriter.java NewlineDelimitedJsonWriter.java; do
+  [ -f "$WORKDIR/vendor/x625d/soong-stubs/json/src/com/android/json/stream/$json_src" ]
+done
+echo "installed excluded-project Soong stubs (Android.bp sha256=$SOONG_STUB_SHA256, jsonlib sources sha256=$SOONG_STUB_JSON_SHA256)"
 export WITHOUT_CHECK_API=true
 export WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true
 export DONT_DEXPREOPT_PREBUILTS=true
@@ -528,8 +534,9 @@ fi
   echo "GOMAXPROCS=${GOMAXPROCS}"
   echo "BUILD_JOBS=${BUILD_JOBS}"
   echo "BUILD_NUMBER=${BUILD_NUMBER}"
-  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules"
+  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations"
   echo "SOONG_STUB_SHA256=${SOONG_STUB_SHA256}"
+  echo "SOONG_STUB_JSON_SHA256=${SOONG_STUB_JSON_SHA256}"
 } >> "$OUT_DIR/build-flags.txt"
 tail -n 2000 "$LOG_DIR/build.log" > "$LOG_DIR/build-tail.log" 2>&1 || true
 
@@ -604,6 +611,9 @@ TOTAL_SECONDS=$(( $(date +%s) - START_EPOCH ))
   echo "suite_harness_override=$SUITE_HARNESS_PROJECT@$SUITE_HARNESS_REV"
   echo "soong_stub_android_bp=patches/soong-stubs/Android.bp"
   echo "soong_stub_sha256=$SOONG_STUB_SHA256"
+  echo "soong_stub_json_dir=patches/soong-stubs/json/src/com/android/json/stream"
+  echo "soong_stub_json_source=cts/libs/json@refs/tags/android-11.0.0_r46"
+  echo "soong_stub_json_sha256=$SOONG_STUB_JSON_SHA256"
   echo
   echo "[provenance]"
   echo "manifest_snapshot_file=build-manifest.xml"

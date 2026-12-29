@@ -104,14 +104,20 @@ added or removed.
     oauth2client,pyasn1,pyasn1-modules,rsa}` (needed by `py-dateutil`,
     `py-apitools`, and `libprotobuf-python`).
   The script verifies each re-added project's exact commit and Android.bp
-  before building. For the remaining unbuilt test-only modules,
-  `patches/soong-stubs/Android.bp` supplies empty definitions:
-  - `-vts` removes `test/vts-testcase/{hal,fuzz}` and `test/vts/tools/build`
+  before building. For the remaining excluded modules,
+  `patches/soong-stubs/` supplies:
+  - empty defaults for unbuilt test-only modules removed by `-vts`
     (`VtsHalDriverDefaults`, `VtsHalProfilerDefaults`,
-    `vts_proto_fuzzer_default`, `vts_target_tests_defaults`);
-  - `-cts` removes `cts/Android.bp` and `cts/libs/json/Android.bp`
-    (`cts_defaults`, `cts_error_prone_rules`, `jsonlib`) and
-    `platform_testing/libraries/annotations` (`platform-test-annotations`).
+    `vts_proto_fuzzer_default`, `vts_target_tests_defaults` from
+    `test/vts-testcase/{hal,fuzz}` and `test/vts/tools/build`);
+  - empty defaults for unbuilt test-only modules removed by `-cts`
+    (`cts_defaults`, `cts_error_prone_rules` from `cts/Android.bp`;
+    `platform-test-annotations` from
+    `platform_testing/libraries/annotations`);
+  - the real `jsonlib` host library (`com.android.json.stream`) with its five
+    source files vendored verbatim from AOSP `cts/libs/json` at
+    `android-11.0.0_r46`, because `frameworks/base/tools/protologtool` is built
+    and run to generate `services.core` ProtoLog sources for `systemimage`.
 - Build: 6 GB swap created by script, `GOMAXPROCS=2`, `m -j3 systemimage`,
   ccache disabled, `WITHOUT_CHECK_API=true`,
   `WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true`,
