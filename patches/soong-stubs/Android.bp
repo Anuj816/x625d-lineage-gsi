@@ -76,3 +76,23 @@ java_library {
     name: "cts-install-lib",
     sdk_version: "test_current",
 }
+
+// -cts excludes the entire platform_testing project. These three libraries
+// it defines are referenced by unbuilt frameworks/base test modules that
+// remain in the tree (MultiUserPerfTests and FlickerTests). Match their
+// original API surface: platform_apis for platform collector/flicker modules,
+// sdk_version test_current for app-helpers-core.
+java_library {
+    name: "collector-device-lib-platform",
+    platform_apis: true,
+}
+
+java_library {
+    name: "flickerlib",
+    platform_apis: true,
+}
+
+java_library {
+    name: "app-helpers-core",
+    sdk_version: "test_current",
+}
