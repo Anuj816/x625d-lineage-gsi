@@ -41,6 +41,10 @@ fail() {
   exit 1
 }
 
+warn() {
+  echo "WARN: $*" | tee -a "$REPORT_FILE"
+}
+
 [ -f "$IMG" ] || fail "image not found: $IMG"
 
 size="$(stat -c%s "$IMG")"
@@ -102,6 +106,7 @@ require_prop ro.build.version.release 11
 require_prop ro.build.version.sdk 30
 require_prop ro.lineage.build.version 18.1
 require_prop ro.build.type userdebug
+require_prop ro.treble.enabled true
 
 # Official GSI APEX setup: TARGET_FLATTEN_APEX := false plus
 # PRODUCT_INSTALL_EXTRA_FLATTENED_APEXES := true installs flattened APEX
@@ -165,5 +170,107 @@ for binder_node in binder hwbinder vndbinder; do
   fi
 done
 log "PASS binder devices delegated to ueventd (no binderfs mount in init.rc)"
+
+# SAR root layout from system/core/rootdir/Android.mk: /init, /bin, /etc,
+# /product and /system_ext are symlinks into /system; /vendor, /metadata and
+# /cache are real directories (backed by the unflashed stock partitions).
+for pair in init:/system/bin/init bin:/system/bin etc:/system/etc product:/system/product system_ext:/system/system_ext; do
+  link_name="${pair%%:*}"
+  want_target="${pair##*:}"
+  [ -L "$MOUNT_DIR/$link_name" ] || fail "missing root symlink: /$link_name"
+  got_target="$(readlink "$MOUNT_DIR/$link_name")"
+  [ "$got_target" = "$want_target" ] || fail "root symlink /$link_name -> $got_target (expected $want_target)"
+done
+for root_dir in vendor metadata cache; do
+  if [ ! -d "$MOUNT_DIR/$root_dir" ] || [ -L "$MOUNT_DIR/$root_dir" ]; then
+    fail "root directory missing or symlinked: /$root_dir"
+  fi
+done
+log "PASS SAR root layout (init/bin/etc/product/system_ext symlinks; vendor/metadata/cache real dirs)"
+
+# Core binaries every A11 systemimage ships; stock vendor rc files depend on
+# servicemanager/hwservicemanager/vdc being present.
+for bin in init servicemanager hwservicemanager vold lmkd logd linker64; do
+  [ -x "$MOUNT_DIR/system/bin/$bin" ] || fail "missing core binary: /system/bin/$bin"
+done
+if [ -x "$MOUNT_DIR/system/bin/linker" ]; then
+  log "PASS 32-bit linker present"
+else
+  warn "32-bit linker missing (/system/bin/linker); 32-bit vendor HALs would fail to load"
+fi
+[ -f "$MOUNT_DIR/system/etc/init/vdc.rc" ] || fail "missing /system/etc/init/vdc.rc"
+log "PASS core binaries + vdc.rc"
+
+# ABIs: the MT6765 stock vendor ships both arm and arm64 HAL libraries, so
+# both libc variants must be present with the right ELF machine.
+[ -f "$MOUNT_DIR/system/lib64/libc.so" ] || fail "missing /system/lib64/libc.so"
+[ -f "$MOUNT_DIR/system/lib/libc.so" ] || fail "missing /system/lib/libc.so (32-bit arm libraries)"
+if command -v readelf >/dev/null 2>&1; then
+  m64="$(readelf -h "$MOUNT_DIR/system/lib64/libc.so" 2>/dev/null | sed -n 's/.*Machine:[[:space:]]*//p' | head -n 1)"
+  m32="$(readelf -h "$MOUNT_DIR/system/lib/libc.so" 2>/dev/null | sed -n 's/.*Machine:[[:space:]]*//p' | head -n 1)"
+  case "$m64" in
+    *AArch64*) log "PASS lib64/libc.so is AArch64" ;;
+    *) fail "lib64/libc.so ELF machine '$m64' is not AArch64" ;;
+  esac
+  case "$m32" in
+    *ARM*) log "PASS lib/libc.so is ARM" ;;
+    *) fail "lib/libc.so ELF machine '$m32' is not ARM" ;;
+  esac
+else
+  warn "readelf unavailable; ELF machine checks skipped"
+fi
+
+# Platform SELinux policy installed by system/sepolicy/Android.mk. Mapping
+# 28.0 (+ compat) is what init's LoadSplitPolicy() selects for the stock
+# vendor (plat_sepolicy_vers.txt = 28.0); 30.0(.compat) is the platform's own
+# mapping. The runtime split compile itself is exercised separately by
+# scripts/check-selinux-split.sh from build-gsi.sh.
+SELINUX_DIR="$MOUNT_DIR/system/etc/selinux"
+for f in plat_sepolicy.cil mapping/28.0.cil mapping/28.0.compat.cil; do
+  [ -s "$SELINUX_DIR/$f" ] || fail "missing platform SELinux file: /system/etc/selinux/$f"
+done
+if [ ! -s "$SELINUX_DIR/mapping/30.0.cil" ] && [ ! -s "$SELINUX_DIR/mapping/30.0.compat.cil" ]; then
+  fail "missing platform SELinux mapping 30.0 (.cil/.compat.cil)"
+fi
+[ -s "$MOUNT_DIR/system/system_ext/etc/selinux/system_ext_sepolicy.cil" ] || fail "missing system_ext_sepolicy.cil"
+log "PASS platform + system_ext SELinux policy and mapping 28.0/30.0 present"
+# Precompiled-policy hash comparison stays warn-only until the exact digest
+# format is confirmed against a built image.
+if [ -f "$SELINUX_DIR/plat_sepolicy_and_mapping.sha256" ]; then
+  stored="$(awk 'NR==1{print $1}' "$SELINUX_DIR/plat_sepolicy_and_mapping.sha256")"
+  computed="$(cat "$SELINUX_DIR/plat_sepolicy.cil" "$SELINUX_DIR/mapping/30.0.cil" 2>/dev/null | sha256sum | awk '{print $1}')"
+  if [ "$stored" = "$computed" ]; then
+    log "PASS plat_sepolicy_and_mapping.sha256 matches plat_sepolicy.cil + mapping/30.0.cil"
+  else
+    warn "plat_sepolicy_and_mapping.sha256 mismatch (stored=$stored computed=$computed); digest format unconfirmed"
+  fi
+else
+  warn "plat_sepolicy_and_mapping.sha256 absent; init will compile split policy at boot"
+fi
+
+# Flattened VNDK APEX snapshots for VNDK 27/28/29/current are expected under
+# /system/system_ext/apex (gsi_release.mk + legacy_gsi_release.mk). The exact
+# installed layout is confirmed against the first built image, so these
+# checks warn only until then.
+for ver in 27 28 29 current; do
+  vndk_dir="$FLAT_APEX_DIR/com.android.vndk.v$ver"
+  if [ -f "$vndk_dir/apex_manifest.pb" ]; then
+    log "PASS flattened VNDK APEX v$ver"
+  else
+    warn "flattened VNDK APEX v$ver manifest not found at ${vndk_dir#$MOUNT_DIR}"
+  fi
+done
+
+# VINTF files required by base_system/base_system_ext/base_product.mk; exact
+# installed paths are likewise confirmed against the first built image.
+for f in system/etc/vintf/manifest.xml system/etc/vintf/compatibility_matrix.xml \
+         system/system_ext/etc/vintf/manifest.xml \
+         system/product/etc/vintf/manifest.xml system/product/etc/vintf/compatibility_matrix.xml; do
+  if [ -f "$MOUNT_DIR/$f" ]; then
+    log "PASS VINTF /$f"
+  else
+    warn "VINTF file not found: /$f (exact installed path unconfirmed)"
+  fi
+done
 
 log "VERIFICATION: PASS"
