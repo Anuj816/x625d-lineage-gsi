@@ -22,6 +22,7 @@ LOG_DIR="$ARTIFACT_DIR/logs"
 VERIFY_SCRIPT="$ROOT/scripts/verify-image.sh"
 STUB_SRC_DIR="$ROOT/patches/soong-stubs"
 SOONG_STUB_BP="$STUB_SRC_DIR/Android.bp"
+MK_STUB_SRC_DIR="$ROOT/patches/mk-stubs"
 SOURCE_PATCH_DIR="$ROOT/patches/source"
 
 mkdir -p "$ARTIFACT_DIR"
@@ -56,7 +57,7 @@ on_error() {
     echo "exit_code=${rc}"
     echo "time_utc=$(date -u +%FT%TZ)"
     echo "workdir=${WORKDIR}"
-    for f in repo-init.log repo-sync.log pins-verified.txt patch.log patch-summary.txt source-patch.log finalize.log manifest.log build.log build-flags.txt disk-monitor.log verify-image.log image-verification.txt e2fsck.log mount.log; do
+    for f in repo-init.log repo-sync.log pins-verified.txt patch.log patch-summary.txt source-patch.log finalize.log manifest.log build.log build-flags.txt disk-monitor.log verify-image.log image-verification.txt e2fsck.log mount.log pruned-mk-includes.txt missing-mk-includes.txt; do
       for p in "$LOG_DIR/$f" "$OUT_DIR/$f"; do
         if [ -s "$p" ]; then
           echo
@@ -99,6 +100,7 @@ done
 [ -d "$SOURCE_PATCH_DIR" ]
 SOONG_STUB_SHA256="$(sha256sum "$SOONG_STUB_BP" | awk '{print $1}')"
 SOONG_STUB_JSON_SHA256="$(cd "$STUB_SRC_DIR" && find json -type f -name '*.java' -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
+MK_STUB_SHA256="$(cd "$MK_STUB_SRC_DIR" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
 
 # ---------------------------------------------------------------------------
 # Environment snapshot (never dump the full environment: tokens may exist).
@@ -514,6 +516,31 @@ done
 [ -f "$WORKDIR/vendor/x625d/soong-stubs/TestAppStub.java" ]
 [ -f "$WORKDIR/vendor/x625d/soong-stubs/apex/empty.apex" ]
 echo "installed excluded-project Soong stubs (Android.bp sha256=$SOONG_STUB_SHA256, jsonlib sources sha256=$SOONG_STUB_JSON_SHA256)"
+# `-vts`/`-cts` also removed make fragments that remaining Android.mk files
+# include at parse time. The vendored mk-stubs restore the known fragments at
+# their tree paths; fail fast with the full list if any other pruned-project
+# include is still missing instead of dying one file at a time under ckati.
+cp -R "$MK_STUB_SRC_DIR/." "$WORKDIR/"
+[ -f "$WORKDIR/test/vts/tools/build/Android.host_config.mk" ]
+pruned_include_hits="$LOG_DIR/pruned-mk-includes.txt"
+: > "$pruned_include_hits"
+grep -R --include='Android.mk' --exclude-dir=out -nE \
+  '^[[:space:]]*include[[:space:]]+(test/vts|test/platform_testing|cts)/[^[:space:]\\]+' \
+  "$WORKDIR" >> "$pruned_include_hits" 2>/dev/null || true
+missing_mk_includes="$LOG_DIR/missing-mk-includes.txt"
+: > "$missing_mk_includes"
+while IFS= read -r hit; do
+  inc_path="$(printf '%s' "$hit" | sed -E 's/^.*include[[:space:]]+//; s/[[:space:]].*$//')"
+  if [ ! -f "$WORKDIR/$inc_path" ]; then
+    printf '%s (missing: %s)\n' "$hit" "$inc_path" >> "$missing_mk_includes"
+  fi
+done < "$pruned_include_hits"
+if [ -s "$missing_mk_includes" ]; then
+  echo "Android.mk files include missing pruned-project fragments:" >&2
+  cat "$missing_mk_includes" >&2
+  false
+fi
+echo "make-stub check OK: $(wc -l < "$pruned_include_hits") pruned-project include(s), all targets present (mk-stubs sha256=$MK_STUB_SHA256)"
 export WITHOUT_CHECK_API=true
 export WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true
 export DONT_DEXPREOPT_PREBUILTS=true
@@ -652,6 +679,7 @@ fi
   echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,json,jsonlib,ctstestrunner-axt,ctstestserver,VtsHalHidlTestUtils,VtsHalHidlTargetTestBase,aoa-helper,longevity-host-lib,test-composers,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,print-test-util-lib,cts-rollback-lib,permission-test-util-lib,launcher-helper-lib,settings-helper,sysui-helper,timeresult-helper-lib,collector-device-lib-platform,flickerlib,app-helpers-core,libvtswidevine-arm-prebuilts,libvtswidevine-arm64-prebuilts,libvtswidevine-x86-prebuilts,libvtswidevine-x86_64-prebuilts,StagedInstallTestApexV2,TestAppAv1,TestAppAv2,TestAppACrashingV2"
   echo "SOONG_STUB_SHA256=${SOONG_STUB_SHA256}"
   echo "SOONG_STUB_JSON_SHA256=${SOONG_STUB_JSON_SHA256}"
+  echo "MAKE_STUB_SHA256=${MK_STUB_SHA256}"
   echo "SOONG_AUTO_STUBS=${SOONG_AUTO_STUBS}"
   echo "SOONG_STUB_FINAL_SHA256=${SOONG_STUB_FINAL_SHA256}"
 } >> "$OUT_DIR/build-flags.txt"

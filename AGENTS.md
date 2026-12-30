@@ -12,14 +12,12 @@ Updated: 2026-12-30
 - Target `lineage_arm64_bgN-userdebug`: arm64 GApps SAR legacy GSI, raw ext4,
   no bundled su, limited dexpreopt, VNDK 27/28/29. Preflight: 32 projects, 161
   patches strictly applied, clean.
-- `main` = `7407299` (explicit `cts-rollback-lib` stub + build-loop
-  auto-discovery of remaining undefined test modules, max 10 attempts/additional
-  Java stubs logged as `SOONG_AUTO_STUBS`). CI run `52654343195` in progress
-  since 01:25:13Z; watcher `tmp/run-52654343195-watch.log`. Previous Soong
-  failures fixed: `print-test-util-lib` (`52538557072`),
-  `cts-rollback-lib` (`52542871634`), 3 platform_testing libs
-  (`52530029860`), `py-enum34`/`metrics-helper-lib`/`cts-install-lib`
-  (`52525219448`), `compatibility-device-util-axt` (`52519725322`).
+- `main` based on `15f7287` typed Soong stubs (RollbackTest `android_app`s,
+  `StagedInstallTestApexV2` prebuilt_apex, DRM `libvtswidevine-*` filegroups)
+  + make-stub fix. Run `52731777140` cleared Soong (`auto-stubs.txt` empty),
+  failed at ckati parse: `test/vts/tools/build/Android.host_config.mk`
+  missing (vendored in `patches/mk-stubs/` + fail-fast pruned-include sweep).
+  Earlier Soong failures fixed through `ee64a7c`.
 - Manifest re-adds Python closure, `test/suite_harness`, `kernel/configs`;
   `patches/soong-stubs/` = stubs + vendored `jsonlib`; binderfs source patch
   removes A11 init.rc block.
@@ -56,7 +54,7 @@ Updated: 2026-12-30
 - `docs/stock-firmware-notes.md` — stock + compat evidence;
   `docs/flash-runbook.md` — preflight/backups/vbmeta/rollback.
 - `scripts/{pins.env,build-gsi.sh,verify-image.sh,check-vintf-compat.py}` —
-  pipeline/verifiers; `patches/{soong-stubs,source}/` — stubs/fixes;
+  pipeline/verifiers; `patches/{soong-stubs,mk-stubs,source}/` — stubs/fixes;
   `tmp/firmware-re/`, `artifacts/firmware-stock/` — RE evidence (gitignored).
 
 ## Decisions / constraints
@@ -70,8 +68,10 @@ Updated: 2026-12-30
   `para` if stuck; never relock.
 
 ## Next steps / blockers
-- Watch CI `52654343195`; on failure pull `gh run view 52654343195
-  --log-failed`, fix minimal next error, push, dispatch.
+- Watch the make-stub-fix CI run; on failure download its `build-logs-*`
+  artifact (exact error + `missing-mk-includes.txt`), fix minimal next
+  error, push, dispatch. Untracked pending work: `fixtures/` +
+  `scripts/check-selinux-split.sh` SELinux split check wiring.
 - On success: download artifact/release, verify raw ext4/SAR props/GApps/
   no-su/mapping 28/VNDK 28/vdc.rc/VINTF/binderfs/flattened APEX/
   `ro.apex.updatable` absence; record SHA-256/URLs. Add a real `secilc`
