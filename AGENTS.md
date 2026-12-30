@@ -1,5 +1,5 @@
 # AGENTS.md — x625d-lineage-gsi
-Updated: 2026-12-29
+Updated: 2026-12-30
 
 ## Goal
 - Build source-built LineageOS 18.1 (A11) GApps GSI raw `system.img` for
@@ -8,17 +8,18 @@ Updated: 2026-12-29
   preserve stock vendor/kernel/boot/recovery + Magisk; never relock; verified
   live backups first.
 
-## Current state (2026-12-29)
+## Current state (2026-12-30)
 - Target `lineage_arm64_bgN-userdebug`: arm64 GApps SAR legacy GSI, raw ext4,
   no bundled su, limited dexpreopt, VNDK 27/28/29. Preflight: 32 projects, 161
   patches strictly applied, clean.
-- `main` = docs commits after code `66e507c`. CI run `52542871634` on
-  `66e507c` queued 14:36:06Z; watcher `tmp/run-52542871634-watch.log`. Previous
-  run `52538557072` (bfd2f67) failed Soong analysis on
-  `print-test-util-lib`; now stubbed. Earlier Soong failures fixed: 3
-  platform_testing libs (`52530029860`), `py-enum34`/`metrics-helper-lib`/
-  `cts-install-lib` (`52525219448`), `compatibility-device-util-axt`
-  (`52519725322`).
+- `main` = `7407299` (explicit `cts-rollback-lib` stub + build-loop
+  auto-discovery of remaining undefined test modules, max 10 attempts/additional
+  Java stubs logged as `SOONG_AUTO_STUBS`). CI run `52654343195` in progress
+  since 01:25:13Z; watcher `tmp/run-52654343195-watch.log`. Previous Soong
+  failures fixed: `print-test-util-lib` (`52538557072`),
+  `cts-rollback-lib` (`52542871634`), 3 platform_testing libs
+  (`52530029860`), `py-enum34`/`metrics-helper-lib`/`cts-install-lib`
+  (`52525219448`), `compatibility-device-util-axt` (`52519725322`).
 - Manifest re-adds Python closure, `test/suite_harness`, `kernel/configs`;
   `patches/soong-stubs/` = stubs + vendored `jsonlib`; binderfs source patch
   removes A11 init.rc block.
@@ -69,10 +70,12 @@ Updated: 2026-12-29
   `para` if stuck; never relock.
 
 ## Next steps / blockers
-- Watch CI `52538557072`; on failure pull `gh run view 52538557072
+- Watch CI `52654343195`; on failure pull `gh run view 52654343195
   --log-failed`, fix minimal next error, push, dispatch.
 - On success: download artifact/release, verify raw ext4/SAR props/GApps/
   no-su/mapping 28/VNDK 28/vdc.rc/VINTF/binderfs/flattened APEX/
-  `ro.apex.updatable` absence; record SHA-256/URLs.
+  `ro.apex.updatable` absence; record SHA-256/URLs. Add a real `secilc`
+  compile check of built system policy + stock vendor policy if tooling is
+  available in CI/workspace.
 - Before flash: rotate PAT, verified live backups + fastboot round-trip; never
   claim boot until tested.
