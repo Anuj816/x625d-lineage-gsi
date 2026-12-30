@@ -1,8 +1,9 @@
 // Replacement definitions for Soong modules referenced by modules that remain
 // in the tree even though the `-vts` and `-cts` manifest group exclusions omit
 // the projects that define them. Most are empty defaults for unbuilt test
-// targets; jsonlib contains the real AOSP cts/libs/json sources because
-// frameworks/base's protologtool is built for systemimage.
+// targets; json/jsonlib contain the real AOSP cts/libs/json sources because
+// frameworks/base's protologtool is built for systemimage and Soong analyzes
+// test/suite_harness and tradefed host modules.
 
 // The excluded test/vts-testcase/hal and fuzz projects define these defaults,
 // referenced by hidl_interface's generated -vts.* test targets.
@@ -37,14 +38,67 @@ java_defaults {
     name: "cts_error_prone_rules",
 }
 
-// Excluded cts/libs/json defines this host library; referenced by
-// frameworks/base/tools/protologtool, which is built and executed to generate
-// services.core's ProtoLog sources for systemimage. The json/ source files are
-// vendored verbatim from AOSP cts/libs/json at refs/tags/android-11.0.0_r46
-// (commit d5a1d0f29e1ad1629c86125821783c69ddea671c).
+// Excluded cts/libs/json defines these two libraries. json is referenced by
+// test/suite_harness's compatibility-host-util (host variant) and jsonlib is
+// referenced by frameworks/base/tools/protologtool, which is built and
+// executed to generate services.core's ProtoLog sources for systemimage.
+// Match the upstream definitions: json is host_supported and jsonlib wraps
+// its host variant. The json/ source files are vendored verbatim from AOSP
+// cts/libs/json at refs/tags/android-11.0.0_r46 (commit
+// d5a1d0f29e1ad1629c86125821783c69ddea671c).
+java_library {
+    name: "json",
+    host_supported: true,
+    srcs: ["json/src/**/*.java"],
+    sdk_version: "current",
+}
+
 java_library_host {
     name: "jsonlib",
-    srcs: ["json/src/**/*.java"],
+    static_libs: ["json"],
+}
+
+// Excluded cts/libs/runner defines this Android library; referenced by MTS
+// android_test modules in system/timezone, external/conscrypt, and
+// frameworks/opt/net/wifi.
+java_library {
+    name: "ctstestrunner-axt",
+    sdk_version: "current",
+}
+
+// Excluded cts/libs/testserver defines this Android library; referenced by
+// MtsWifiTestCases in frameworks/opt/net/wifi/tests/mts.
+java_library {
+    name: "ctstestserver",
+    sdk_version: "16",
+}
+
+// Excluded test/vts runners/target/vts_hal_hidl_target defines these static
+// C++ libraries; referenced by unbuilt hardware/interfaces VTS tests that
+// remain in the tree after `-vts` omits test/vts.
+cc_library_static {
+    name: "VtsHalHidlTestUtils",
+    srcs: ["vts/VtsHalHidlTestUtils.cpp"],
+}
+
+cc_library_static {
+    name: "VtsHalHidlTargetTestBase",
+    srcs: ["vts/VtsHalHidlTargetTestBase.cpp"],
+}
+
+// Test helper host libraries omitted by `-cts`/`-vts`; referenced by tradefed
+// host libraries (tradefed-lib-core and tradefed-test-framework) that Soong
+// analyzes for the systemimage build.
+java_library_host {
+    name: "aoa-helper",
+}
+
+java_library_host {
+    name: "longevity-host-lib",
+}
+
+java_library_host {
+    name: "test-composers",
 }
 
 // Excluded platform_testing/libraries/annotations defines this static library;

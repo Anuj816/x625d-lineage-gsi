@@ -248,7 +248,8 @@ for python_bp in \
   external/python/pyasn1/pyasn1/Android.bp \
   external/python/pyasn1-modules/pyasn1_modules/Android.bp \
   external/python/rsa/rsa/Android.bp \
-  external/python/enum34/enum/Android.bp; do
+  external/python/enum34/enum/Android.bp \
+  external/python/setuptools/Android.bp; do
   [ -f "$WORKDIR/$python_bp" ]
 done
 echo "sync and pin checks passed"
@@ -487,22 +488,27 @@ fi
 
 stage build
 T0=$SECONDS
-# `-vts` removes test/vts* projects that provide vts_target_tests_defaults and
-# the defaults used by hidl_interface's generated -vts.* test modules; `-cts`
-# removes cts/Android.bp, cts/libs/json/Android.bp, cts print/rollback test
-# libs, and the entire platform_testing project (cts_defaults,
-# cts_error_prone_rules, jsonlib, print-test-util-lib, cts-rollback-lib,
+# `-vts` removes test/vts* projects that provide vts_target_tests_defaults,
+# VtsHalHidlTestUtils/VtsHalHidlTargetTestBase, and the defaults used by
+# hidl_interface's generated -vts.* test modules; `-cts` removes
+# cts/Android.bp, cts/libs/json/Android.bp, cts/libs/{runner,testserver},
+# cts print/rollback test libs, tradefed helper host libs, and the entire
+# platform_testing project (cts_defaults, cts_error_prone_rules, json,
+# jsonlib, ctstestrunner-axt, ctstestserver, print-test-util-lib,
+# cts-rollback-lib, aoa-helper, longevity-host-lib, test-composers,
 # platform-test-annotations, collector-device-lib-platform, flickerlib,
-# app-helpers-core). Install minimal empty stubs in a fresh directory so Soong
-# can analyze those unbuilt modules without pulling the excluded VTS/CTS
-# projects back.
+# app-helpers-core). Install stubs in a fresh directory so Soong can analyze
+# those unbuilt modules without pulling the excluded VTS/CTS projects back.
 mkdir -p "$WORKDIR/vendor/x625d/soong-stubs"
 cp -R "$STUB_SRC_DIR/." "$WORKDIR/vendor/x625d/soong-stubs/"
-for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib print-test-util-lib cts-rollback-lib permission-test-util-lib launcher-helper-lib settings-helper sysui-helper timeresult-helper-lib collector-device-lib-platform flickerlib app-helpers-core; do
+for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules json jsonlib ctstestrunner-axt ctstestserver VtsHalHidlTestUtils VtsHalHidlTargetTestBase aoa-helper longevity-host-lib test-composers platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib print-test-util-lib cts-rollback-lib permission-test-util-lib launcher-helper-lib settings-helper sysui-helper timeresult-helper-lib collector-device-lib-platform flickerlib app-helpers-core; do
   grep -q "name: \"$soong_stub_module\"" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 done
 for json_src in JsonReader.java JsonScope.java JsonToken.java JsonWriter.java NewlineDelimitedJsonWriter.java; do
   [ -f "$WORKDIR/vendor/x625d/soong-stubs/json/src/com/android/json/stream/$json_src" ]
+done
+for vts_stub_src in VtsHalHidlTestUtils.cpp VtsHalHidlTargetTestBase.cpp; do
+  [ -f "$WORKDIR/vendor/x625d/soong-stubs/vts/$vts_stub_src" ]
 done
 echo "installed excluded-project Soong stubs (Android.bp sha256=$SOONG_STUB_SHA256, jsonlib sources sha256=$SOONG_STUB_JSON_SHA256)"
 export WITHOUT_CHECK_API=true
@@ -640,7 +646,7 @@ fi
   echo "GOMAXPROCS=${GOMAXPROCS}"
   echo "BUILD_JOBS=${BUILD_JOBS}"
   echo "BUILD_NUMBER=${BUILD_NUMBER}"
-  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,print-test-util-lib,cts-rollback-lib,permission-test-util-lib,launcher-helper-lib,settings-helper,sysui-helper,timeresult-helper-lib,collector-device-lib-platform,flickerlib,app-helpers-core"
+  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,json,jsonlib,ctstestrunner-axt,ctstestserver,VtsHalHidlTestUtils,VtsHalHidlTargetTestBase,aoa-helper,longevity-host-lib,test-composers,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,print-test-util-lib,cts-rollback-lib,permission-test-util-lib,launcher-helper-lib,settings-helper,sysui-helper,timeresult-helper-lib,collector-device-lib-platform,flickerlib,app-helpers-core"
   echo "SOONG_STUB_SHA256=${SOONG_STUB_SHA256}"
   echo "SOONG_STUB_JSON_SHA256=${SOONG_STUB_JSON_SHA256}"
   echo "SOONG_AUTO_STUBS=${SOONG_AUTO_STUBS}"
