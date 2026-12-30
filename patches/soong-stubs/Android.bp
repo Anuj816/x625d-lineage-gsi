@@ -91,6 +91,34 @@ java_library {
     sdk_version: "test_current",
 }
 
+// Test helper libraries referenced by unbuilt PermissionController and
+// Settings UI test modules that remain in the tree after `-cts` excludes
+// platform_testing.
+java_library {
+    name: "permission-test-util-lib",
+    sdk_version: "test_current",
+}
+
+java_library {
+    name: "launcher-helper-lib",
+    sdk_version: "test_current",
+}
+
+java_library {
+    name: "settings-helper",
+    sdk_version: "test_current",
+}
+
+java_library {
+    name: "sysui-helper",
+    sdk_version: "test_current",
+}
+
+java_library {
+    name: "timeresult-helper-lib",
+    sdk_version: "test_current",
+}
+
 // -cts excludes the entire platform_testing project. These three libraries
 // it defines are referenced by unbuilt frameworks/base test modules that
 // remain in the tree (MultiUserPerfTests and FlickerTests). Match their

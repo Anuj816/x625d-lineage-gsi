@@ -498,7 +498,7 @@ T0=$SECONDS
 # projects back.
 mkdir -p "$WORKDIR/vendor/x625d/soong-stubs"
 cp -R "$STUB_SRC_DIR/." "$WORKDIR/vendor/x625d/soong-stubs/"
-for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib print-test-util-lib cts-rollback-lib collector-device-lib-platform flickerlib app-helpers-core; do
+for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib print-test-util-lib cts-rollback-lib permission-test-util-lib launcher-helper-lib settings-helper sysui-helper timeresult-helper-lib collector-device-lib-platform flickerlib app-helpers-core; do
   grep -q "name: \"$soong_stub_module\"" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 done
 for json_src in JsonReader.java JsonScope.java JsonToken.java JsonWriter.java NewlineDelimitedJsonWriter.java; do
@@ -531,7 +531,7 @@ AUTO_STUB_FILE="$LOG_DIR/auto-stubs.txt"
 : > "$AUTO_STUB_FILE"
 STUB_BP="$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 BUILD_ATTEMPT=0
-MAX_BUILD_ATTEMPTS=10
+MAX_BUILD_ATTEMPTS=20
 while :; do
   BUILD_ATTEMPT=$((BUILD_ATTEMPT + 1))
   {
@@ -558,10 +558,13 @@ while :; do
   ) &
   MONITOR_PID=$!
 
-  set +e
-  wait "$BUILD_PID"
-  BUILD_RC=$?
-  set -e
+  # `wait` must be in a conditional: the script has an ERR trap, which fires
+  # on a failed `wait` even with `set +e`, and would abort before auto-stubbing.
+  if wait "$BUILD_PID"; then
+    BUILD_RC=0
+  else
+    BUILD_RC=$?
+  fi
   kill "$MONITOR_PID" 2>/dev/null || true
   wait "$MONITOR_PID" 2>/dev/null || true
   if [ "$BUILD_RC" -eq 0 ]; then
@@ -637,7 +640,7 @@ fi
   echo "GOMAXPROCS=${GOMAXPROCS}"
   echo "BUILD_JOBS=${BUILD_JOBS}"
   echo "BUILD_NUMBER=${BUILD_NUMBER}"
-  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,print-test-util-lib,cts-rollback-lib,collector-device-lib-platform,flickerlib,app-helpers-core"
+  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,print-test-util-lib,cts-rollback-lib,permission-test-util-lib,launcher-helper-lib,settings-helper,sysui-helper,timeresult-helper-lib,collector-device-lib-platform,flickerlib,app-helpers-core"
   echo "SOONG_STUB_SHA256=${SOONG_STUB_SHA256}"
   echo "SOONG_STUB_JSON_SHA256=${SOONG_STUB_JSON_SHA256}"
   echo "SOONG_AUTO_STUBS=${SOONG_AUTO_STUBS}"
