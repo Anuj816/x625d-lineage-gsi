@@ -489,15 +489,16 @@ stage build
 T0=$SECONDS
 # `-vts` removes test/vts* projects that provide vts_target_tests_defaults and
 # the defaults used by hidl_interface's generated -vts.* test modules; `-cts`
-# removes cts/Android.bp, cts/libs/json/Android.bp, cts print test util, and the
-# entire platform_testing project (cts_defaults, cts_error_prone_rules, jsonlib,
-# print-test-util-lib, platform-test-annotations, collector-device-lib-platform,
-# flickerlib, app-helpers-core). Install minimal empty stubs in a fresh
-# directory so Soong can analyze those unbuilt modules without pulling the
-# excluded VTS/CTS projects back.
+# removes cts/Android.bp, cts/libs/json/Android.bp, cts print/rollback test
+# libs, and the entire platform_testing project (cts_defaults,
+# cts_error_prone_rules, jsonlib, print-test-util-lib, cts-rollback-lib,
+# platform-test-annotations, collector-device-lib-platform, flickerlib,
+# app-helpers-core). Install minimal empty stubs in a fresh directory so Soong
+# can analyze those unbuilt modules without pulling the excluded VTS/CTS
+# projects back.
 mkdir -p "$WORKDIR/vendor/x625d/soong-stubs"
 cp -R "$STUB_SRC_DIR/." "$WORKDIR/vendor/x625d/soong-stubs/"
-for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib print-test-util-lib collector-device-lib-platform flickerlib app-helpers-core; do
+for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules jsonlib platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib print-test-util-lib cts-rollback-lib collector-device-lib-platform flickerlib app-helpers-core; do
   grep -q "name: \"$soong_stub_module\"" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 done
 for json_src in JsonReader.java JsonScope.java JsonToken.java JsonWriter.java NewlineDelimitedJsonWriter.java; do
@@ -525,37 +526,92 @@ m -j"$3" systemimage
 EOS
 chmod +x "$INNER_BUILD"
 
-setsid bash "$INNER_BUILD" "$WORKDIR" "$TARGET_PRODUCT_FULL" "$BUILD_JOBS" > "$LOG_DIR/build.log" 2>&1 &
-BUILD_PID=$!
-MONITOR_LOG="$LOG_DIR/disk-monitor.log"
-: > "$MONITOR_LOG"
-(
-  while kill -0 "$BUILD_PID" 2>/dev/null; do
-    avail_kb="$(df --output=avail -k "$WORKDIR" | tail -1 | tr -d ' ')"
-    mem="$(free -m | awk '/^Mem:/{printf "mem_used_mb=%s mem_total_mb=%s", $3, $2} /^Swap:/{printf " swap_used_mb=%s swap_total_mb=%s", $3, $2}')"
-    printf '%s avail_kb=%s %s\n' "$(date -u +%FT%TZ)" "$avail_kb" "$mem" >> "$MONITOR_LOG"
-    if [ "$avail_kb" -lt 2097152 ]; then
-      printf '%s LOW_DISK avail_kb=%s (<2097152) killing build\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
-      kill -TERM -- "-$BUILD_PID" 2>/dev/null || kill -TERM "$BUILD_PID" 2>/dev/null || true
+: > "$LOG_DIR/build.log"
+AUTO_STUB_FILE="$LOG_DIR/auto-stubs.txt"
+: > "$AUTO_STUB_FILE"
+STUB_BP="$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
+BUILD_ATTEMPT=0
+MAX_BUILD_ATTEMPTS=10
+while :; do
+  BUILD_ATTEMPT=$((BUILD_ATTEMPT + 1))
+  {
+    printf '=== build attempt %s/%s ===\n' "$BUILD_ATTEMPT" "$MAX_BUILD_ATTEMPTS"
+  } >> "$LOG_DIR/build.log"
+  attempt_log_start=$(( $(wc -l < "$LOG_DIR/build.log") + 1 ))
+
+  setsid bash "$INNER_BUILD" "$WORKDIR" "$TARGET_PRODUCT_FULL" "$BUILD_JOBS" >> "$LOG_DIR/build.log" 2>&1 &
+  BUILD_PID=$!
+  MONITOR_LOG="$LOG_DIR/disk-monitor.log"
+  : > "$MONITOR_LOG"
+  (
+    while kill -0 "$BUILD_PID" 2>/dev/null; do
+      avail_kb="$(df --output=avail -k "$WORKDIR" | tail -1 | tr -d ' ')"
+      mem="$(free -m | awk '/^Mem:/{printf "mem_used_mb=%s mem_total_mb=%s", $3, $2} /^Swap:/{printf " swap_used_mb=%s swap_total_mb=%s", $3, $2}')"
+      printf '%s avail_kb=%s %s\n' "$(date -u +%FT%TZ)" "$avail_kb" "$mem" >> "$MONITOR_LOG"
+      if [ "$avail_kb" -lt 2097152 ]; then
+        printf '%s LOW_DISK avail_kb=%s (<2097152) killing build\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
+        kill -TERM -- "-$BUILD_PID" 2>/dev/null || kill -TERM "$BUILD_PID" 2>/dev/null || true
+        break
+      fi
+      sleep 60
+    done
+  ) &
+  MONITOR_PID=$!
+
+  set +e
+  wait "$BUILD_PID"
+  BUILD_RC=$?
+  set -e
+  kill "$MONITOR_PID" 2>/dev/null || true
+  wait "$MONITOR_PID" 2>/dev/null || true
+  if [ "$BUILD_RC" -eq 0 ]; then
+    break
+  fi
+
+  # Bootstrap only: Soong stops reporting some missing test-only modules until
+  # earlier ones are resolved. Add empty Java stubs for undefined modules that
+  # are discovered in this attempt, record them for later explicit upstreaming,
+  # and retry. A real built dependency remains caught by compilation.
+  new_stub_count=0
+  mapfile -t missing_modules < <(
+    tail -n +"$attempt_log_start" "$LOG_DIR/build.log" \
+      | sed -n 's/.*depends on undefined module "\([^"]*\)".*/\1/p' \
+      | sort -u
+  )
+  for missing in "${missing_modules[@]}"; do
+    [ -n "$missing" ] || continue
+    if ! printf '%s\n' "$missing" | grep -Eq '^[A-Za-z0-9_.-]+$'; then
+      echo "invalid auto-stub module name: $missing" >> "$LOG_DIR/build.log"
       break
     fi
-    sleep 60
-  done
-) &
-MONITOR_PID=$!
+    if grep -qE "^[[:space:]]*name: \"$missing\"" "$STUB_BP"; then
+      continue
+    fi
+    cat >> "$STUB_BP" <<EOF
 
-set +e
-wait "$BUILD_PID"
-BUILD_RC=$?
-set -e
-kill "$MONITOR_PID" 2>/dev/null || true
-wait "$MONITOR_PID" 2>/dev/null || true
+// Auto-discovered missing module stub (unbuilt test dependency).
+java_library {
+    name: "$missing",
+    sdk_version: "test_current",
+}
+EOF
+    printf '%s\n' "$missing" >> "$AUTO_STUB_FILE"
+    echo "auto-stubbed undefined module: $missing" >> "$LOG_DIR/build.log"
+    new_stub_count=$((new_stub_count + 1))
+  done
+  if [ "$new_stub_count" -eq 0 ] || [ "$BUILD_ATTEMPT" -ge "$MAX_BUILD_ATTEMPTS" ]; then
+    break
+  fi
+  echo "retrying build after auto-stubbing $new_stub_count module(s)" >> "$LOG_DIR/build.log"
+done
 BUILD_SECONDS=$((SECONDS - T0))
 if [ "$BUILD_RC" -ne 0 ]; then
   echo "m systemimage failed with rc=$BUILD_RC" >> "$LOG_DIR/build.log"
   false
 fi
 echo "build completed in ${BUILD_SECONDS}s"
+SOONG_AUTO_STUBS="$(paste -sd, "$AUTO_STUB_FILE")"
+SOONG_STUB_FINAL_SHA256="$(sha256sum "$STUB_BP" | awk '{print $1}')"
 
 BUILT_IMAGE="$WORKDIR/out/target/product/$TARGET_DEVICE/system.img"
 if [ ! -f "$BUILT_IMAGE" ]; then
@@ -581,9 +637,11 @@ fi
   echo "GOMAXPROCS=${GOMAXPROCS}"
   echo "BUILD_JOBS=${BUILD_JOBS}"
   echo "BUILD_NUMBER=${BUILD_NUMBER}"
-  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,print-test-util-lib,collector-device-lib-platform,flickerlib,app-helpers-core"
+  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,jsonlib,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,print-test-util-lib,cts-rollback-lib,collector-device-lib-platform,flickerlib,app-helpers-core"
   echo "SOONG_STUB_SHA256=${SOONG_STUB_SHA256}"
   echo "SOONG_STUB_JSON_SHA256=${SOONG_STUB_JSON_SHA256}"
+  echo "SOONG_AUTO_STUBS=${SOONG_AUTO_STUBS}"
+  echo "SOONG_STUB_FINAL_SHA256=${SOONG_STUB_FINAL_SHA256}"
 } >> "$OUT_DIR/build-flags.txt"
 tail -n 2000 "$LOG_DIR/build.log" > "$LOG_DIR/build-tail.log" 2>&1 || true
 

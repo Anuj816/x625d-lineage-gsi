@@ -84,6 +84,13 @@ java_library {
     sdk_version: "test_current",
 }
 
+// Excluded cts (cts/libs/rollback) defines this library; referenced by
+// unbuilt RollbackTest in frameworks/base/tests.
+java_library {
+    name: "cts-rollback-lib",
+    sdk_version: "test_current",
+}
+
 // -cts excludes the entire platform_testing project. These three libraries
 // it defines are referenced by unbuilt frameworks/base test modules that
 // remain in the tree (MultiUserPerfTests and FlickerTests). Match their
