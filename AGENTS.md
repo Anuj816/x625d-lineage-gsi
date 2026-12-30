@@ -14,10 +14,15 @@ Updated: 2026-12-30
   patches strictly applied, clean.
 - `main` based on `15f7287` typed Soong stubs (RollbackTest `android_app`s,
   `StagedInstallTestApexV2` prebuilt_apex, DRM `libvtswidevine-*` filegroups)
-  + make-stub fix. Run `52731777140` cleared Soong (`auto-stubs.txt` empty),
-  failed at ckati parse: `test/vts/tools/build/Android.host_config.mk`
-  missing (vendored in `patches/mk-stubs/` + fail-fast pruned-include sweep).
-  Earlier Soong failures fixed through `ee64a7c`.
+  + make-stub fix (`5c9fce3`) + SELinux wiring (`c75f618`: fixtures,
+  `check-selinux-split.sh` in verify stage, extended verifier). Run
+  `52731777140` cleared Soong, died at ckati parse (missing
+  `test/vts/.../Android.host_config.mk`, now vendored in `patches/mk-stubs/`).
+  Run `52745003556` reached 78% compile, killed by own low-disk guard
+  (`out/` consumed ~52 GiB of 53.9 GiB free): fix = swap 6->2 GiB (peak use
+  220 MiB), kill threshold 2 GiB->512 MiB + 8 GiB warning, workflow removes
+  non-node toolcaches + preinstalled Android SDK, prune log gains `du`
+  breakdown. No compile errors seen yet.
 - Manifest re-adds Python closure, `test/suite_harness`, `kernel/configs`;
   `patches/soong-stubs/` = stubs + vendored `jsonlib`; binderfs source patch
   removes A11 init.rc block.

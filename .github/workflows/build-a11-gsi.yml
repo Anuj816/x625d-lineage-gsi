@@ -78,12 +78,26 @@ jobs:
           java -version
           "$HOME/bin/repo" --version
 
+      - name: Free additional runner disk
+        run: |
+          set -euo pipefail
+          df -h
+          # The AOSP out/ directory outgrows the runner disk even after the
+          # stock free-disk-space cleanup (run 52745003556 was killed by our
+          # low-disk guard at 78%). Remove toolcaches this build does not use
+          # (keep node for later action steps; java/python3 come from apt) and
+          # the preinstalled Android SDK (the build uses in-tree prebuilts/).
+          sudo rm -rf /opt/acttoolcache
+          find /opt/hostedtoolcache -mindepth 1 -maxdepth 1 ! -name node -exec sudo rm -rf {} + 2>/dev/null || true
+          sudo rm -rf /usr/local/lib/android /opt/android-sdk 2>/dev/null || true
+          df -h
+
       - name: Build GSI
         id: build
         env:
           BUILD_JOBS: "3"
           SYNC_JOBS: "4"
-          SWAP_GB: "6"
+          SWAP_GB: "2"
         run: bash scripts/build-gsi.sh
 
       - name: Upload build logs

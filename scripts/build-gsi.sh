@@ -16,7 +16,7 @@ WORK_ROOT="${WORK_ROOT:-${RUNNER_TEMP:-$ROOT/tmp}/ci-work}"
 WORKDIR="$WORK_ROOT/lineage-18.1"
 BUILD_JOBS="${BUILD_JOBS:-3}"
 SYNC_JOBS="${SYNC_JOBS:-4}"
-SWAP_GB="${SWAP_GB:-6}"
+SWAP_GB="${SWAP_GB:-2}"
 OUT_DIR="$ARTIFACT_DIR/out"
 LOG_DIR="$ARTIFACT_DIR/logs"
 VERIFY_SCRIPT="$ROOT/scripts/verify-image.sh"
@@ -463,6 +463,8 @@ df -h "$WORKDIR" | sed 's/^/  /'
   echo "workdir_size_before_prune=$size_before_prune"
   echo "workdir_size_after_prune=$size_after_prune"
   df -h
+  echo "workdir_top_level_sizes:"
+  du -sh "$WORKDIR"/* 2>/dev/null | sort -h || true
 } > "$LOG_DIR/prune.log" 2>&1
 echo "pruned git metadata ($size_before_prune -> $size_after_prune)"
 
@@ -590,8 +592,11 @@ while :; do
       avail_kb="$(df --output=avail -k "$WORKDIR" | tail -1 | tr -d ' ')"
       mem="$(free -m | awk '/^Mem:/{printf "mem_used_mb=%s mem_total_mb=%s", $3, $2} /^Swap:/{printf " swap_used_mb=%s swap_total_mb=%s", $3, $2}')"
       printf '%s avail_kb=%s %s\n' "$(date -u +%FT%TZ)" "$avail_kb" "$mem" >> "$MONITOR_LOG"
-      if [ "$avail_kb" -lt 2097152 ]; then
-        printf '%s LOW_DISK avail_kb=%s (<2097152) killing build\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
+      if [ "$avail_kb" -lt 8388608 ]; then
+        printf '%s LOW_DISK_WARN avail_kb=%s (<8388608)\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
+      fi
+      if [ "$avail_kb" -lt 524288 ]; then
+        printf '%s LOW_DISK avail_kb=%s (<524288) killing build\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
         kill -TERM -- "-$BUILD_PID" 2>/dev/null || kill -TERM "$BUILD_PID" 2>/dev/null || true
         break
       fi
