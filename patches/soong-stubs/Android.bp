@@ -192,3 +192,81 @@ java_library {
     name: "app-helpers-core",
     sdk_version: "test_current",
 }
+
+// Excluded test/vts/prebuilts defines these four filegroups; they are
+// referenced as data by hardware/interfaces DRM VTS tests that remain in the
+// tree after `-vts` removes test/vts.
+filegroup {
+    name: "libvtswidevine-arm-prebuilts",
+}
+
+filegroup {
+    name: "libvtswidevine-arm64-prebuilts",
+}
+
+filegroup {
+    name: "libvtswidevine-x86-prebuilts",
+}
+
+filegroup {
+    name: "libvtswidevine-x86_64-prebuilts",
+}
+
+// Excluded cts hostsidetests/stagedinstall defines this prebuilt APEX;
+// referenced as data by system/apex's apex_targetprep_tests. It is unbuilt
+// for systemimage and installable:false; point all arches at an empty file.
+prebuilt_apex {
+    name: "StagedInstallTestApexV2",
+    arch: {
+        arm: {
+            src: "apex/empty.apex",
+        },
+        arm64: {
+            src: "apex/empty.apex",
+        },
+        x86: {
+            src: "apex/empty.apex",
+        },
+        x86_64: {
+            src: "apex/empty.apex",
+        },
+    },
+    installable: false,
+}
+
+// frameworks/base/tests/RollbackTest defines APEX modules whose apps are
+// expected to be android_app modules; the TestApp/TestApex directories were
+// dropped from AOSP 11. These unbuilt app stubs satisfy the APEX analysis and
+// are not installed in systemimage.
+android_app {
+    name: "TestAppAv1",
+    manifest: "TestAppAndroidManifest.xml",
+    srcs: ["TestAppStub.java"],
+    sdk_version: "current",
+    apex_available: [
+        "//apex_available:platform",
+        "//apex_available:anyapex",
+    ],
+}
+
+android_app {
+    name: "TestAppAv2",
+    manifest: "TestAppAndroidManifest.xml",
+    srcs: ["TestAppStub.java"],
+    sdk_version: "current",
+    apex_available: [
+        "//apex_available:platform",
+        "//apex_available:anyapex",
+    ],
+}
+
+android_app {
+    name: "TestAppACrashingV2",
+    manifest: "TestAppAndroidManifest.xml",
+    srcs: ["TestAppStub.java"],
+    sdk_version: "current",
+    apex_available: [
+        "//apex_available:platform",
+        "//apex_available:anyapex",
+    ],
+}

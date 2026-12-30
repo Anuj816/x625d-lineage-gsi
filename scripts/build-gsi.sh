@@ -501,7 +501,7 @@ T0=$SECONDS
 # those unbuilt modules without pulling the excluded VTS/CTS projects back.
 mkdir -p "$WORKDIR/vendor/x625d/soong-stubs"
 cp -R "$STUB_SRC_DIR/." "$WORKDIR/vendor/x625d/soong-stubs/"
-for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules json jsonlib ctstestrunner-axt ctstestserver VtsHalHidlTestUtils VtsHalHidlTargetTestBase aoa-helper longevity-host-lib test-composers platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib print-test-util-lib cts-rollback-lib permission-test-util-lib launcher-helper-lib settings-helper sysui-helper timeresult-helper-lib collector-device-lib-platform flickerlib app-helpers-core; do
+for soong_stub_module in VtsHalDriverDefaults VtsHalProfilerDefaults vts_proto_fuzzer_default vts_target_tests_defaults cts_defaults cts_error_prone_rules json jsonlib ctstestrunner-axt ctstestserver VtsHalHidlTestUtils VtsHalHidlTargetTestBase aoa-helper longevity-host-lib test-composers platform-test-annotations compatibility-device-util-axt metrics-helper-lib cts-install-lib print-test-util-lib cts-rollback-lib permission-test-util-lib launcher-helper-lib settings-helper sysui-helper timeresult-helper-lib collector-device-lib-platform flickerlib app-helpers-core libvtswidevine-arm-prebuilts libvtswidevine-arm64-prebuilts libvtswidevine-x86-prebuilts libvtswidevine-x86_64-prebuilts StagedInstallTestApexV2 TestAppAv1 TestAppAv2 TestAppACrashingV2; do
   grep -q "name: \"$soong_stub_module\"" "$WORKDIR/vendor/x625d/soong-stubs/Android.bp"
 done
 for json_src in JsonReader.java JsonScope.java JsonToken.java JsonWriter.java NewlineDelimitedJsonWriter.java; do
@@ -510,6 +510,9 @@ done
 for vts_stub_src in VtsHalHidlTestUtils.cpp VtsHalHidlTargetTestBase.cpp; do
   [ -f "$WORKDIR/vendor/x625d/soong-stubs/vts/$vts_stub_src" ]
 done
+[ -f "$WORKDIR/vendor/x625d/soong-stubs/TestAppAndroidManifest.xml" ]
+[ -f "$WORKDIR/vendor/x625d/soong-stubs/TestAppStub.java" ]
+[ -f "$WORKDIR/vendor/x625d/soong-stubs/apex/empty.apex" ]
 echo "installed excluded-project Soong stubs (Android.bp sha256=$SOONG_STUB_SHA256, jsonlib sources sha256=$SOONG_STUB_JSON_SHA256)"
 export WITHOUT_CHECK_API=true
 export WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY=true
@@ -646,7 +649,7 @@ fi
   echo "GOMAXPROCS=${GOMAXPROCS}"
   echo "BUILD_JOBS=${BUILD_JOBS}"
   echo "BUILD_NUMBER=${BUILD_NUMBER}"
-  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,json,jsonlib,ctstestrunner-axt,ctstestserver,VtsHalHidlTestUtils,VtsHalHidlTargetTestBase,aoa-helper,longevity-host-lib,test-composers,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,print-test-util-lib,cts-rollback-lib,permission-test-util-lib,launcher-helper-lib,settings-helper,sysui-helper,timeresult-helper-lib,collector-device-lib-platform,flickerlib,app-helpers-core"
+  echo "SOONG_STUB_MODULES=VtsHalDriverDefaults,VtsHalProfilerDefaults,vts_proto_fuzzer_default,vts_target_tests_defaults,cts_defaults,cts_error_prone_rules,json,jsonlib,ctstestrunner-axt,ctstestserver,VtsHalHidlTestUtils,VtsHalHidlTargetTestBase,aoa-helper,longevity-host-lib,test-composers,platform-test-annotations,compatibility-device-util-axt,metrics-helper-lib,cts-install-lib,print-test-util-lib,cts-rollback-lib,permission-test-util-lib,launcher-helper-lib,settings-helper,sysui-helper,timeresult-helper-lib,collector-device-lib-platform,flickerlib,app-helpers-core,libvtswidevine-arm-prebuilts,libvtswidevine-arm64-prebuilts,libvtswidevine-x86-prebuilts,libvtswidevine-x86_64-prebuilts,StagedInstallTestApexV2,TestAppAv1,TestAppAv2,TestAppACrashingV2"
   echo "SOONG_STUB_SHA256=${SOONG_STUB_SHA256}"
   echo "SOONG_STUB_JSON_SHA256=${SOONG_STUB_JSON_SHA256}"
   echo "SOONG_AUTO_STUBS=${SOONG_AUTO_STUBS}"
