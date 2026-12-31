@@ -144,6 +144,7 @@ jobs:
             artifacts/out/image-verification.txt
             artifacts/out/image-props.txt
             artifacts/out/selinux-split-check.txt
+            artifacts/out/vendor-library-compat.txt
             artifacts/out/build-flags.txt
             artifacts/out/RELEASE_NOTES.md
           )

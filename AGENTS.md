@@ -25,7 +25,12 @@ Updated: 2026-12-30
   during final packaging. Fix: timeout 350->360, swap->1 GiB, guard back to
   1 GiB @20s cadence, prune deletes unused `kernel/*` trees (keeps
   `kernel/configs`; GSI builds systemimage only), prune log `du` breakdown.
-  No compile errors seen in any run yet.
+  No compile errors seen in any run yet. Vendor RE complete
+  (`artifacts/kernel-re/vendor-triage.md`): VNDK 28/VINTF3, module vermagic
+  matches kernel, 495-lib NEEDED audit has 0 class mismatches;
+  `scripts/check-vendor-library-compat.sh` (precomputed tables in
+  `fixtures/vendor-libs/`) wired as CI verify gate. Conditional GO pending
+  built-image checks (SELinux compile + library resolution) and device test.
 - Manifest re-adds Python closure, `test/suite_harness`, `kernel/configs`;
   `patches/soong-stubs/` = stubs + vendored `jsonlib`; binderfs source patch
   removes A11 init.rc block.

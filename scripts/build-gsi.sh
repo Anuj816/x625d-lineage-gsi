@@ -25,6 +25,7 @@ SOONG_STUB_BP="$STUB_SRC_DIR/Android.bp"
 MK_STUB_SRC_DIR="$ROOT/patches/mk-stubs"
 SOURCE_PATCH_DIR="$ROOT/patches/source"
 SELINUX_CHECK_SCRIPT="$ROOT/scripts/check-selinux-split.sh"
+VENDOR_LIB_CHECK_SCRIPT="$ROOT/scripts/check-vendor-library-compat.sh"
 SELINUX_MOUNT_DIR=""
 SELINUX_MOUNTED=0
 
@@ -52,7 +53,7 @@ on_error() {
     sudo umount "$SELINUX_MOUNT_DIR" 2>/dev/null || true
   fi
   mkdir -p "$LOG_DIR" "$OUT_DIR"
-  for f in image-verification.txt image-props.txt all-props.txt e2fsck.log mount.log selinux-split-check.txt selinux-fixtures.log check-selinux-split.log; do
+  for f in image-verification.txt image-props.txt all-props.txt e2fsck.log mount.log selinux-split-check.txt selinux-fixtures.log check-selinux-split.log vendor-library-compat.txt check-vendor-library.log vendor-lib-mount.log; do
     if [ -f "$OUT_DIR/$f" ]; then
       cp "$OUT_DIR/$f" "$LOG_DIR/$f" 2>/dev/null || true
     fi
@@ -63,7 +64,7 @@ on_error() {
     echo "exit_code=${rc}"
     echo "time_utc=$(date -u +%FT%TZ)"
     echo "workdir=${WORKDIR}"
-    for f in repo-init.log repo-sync.log pins-verified.txt patch.log patch-summary.txt source-patch.log finalize.log manifest.log build.log build-flags.txt disk-monitor.log verify-image.log image-verification.txt e2fsck.log mount.log pruned-mk-includes.txt missing-mk-includes.txt selinux-split-check.txt selinux-fixtures.log check-selinux-split.log selinux-mount.log; do
+    for f in repo-init.log repo-sync.log pins-verified.txt patch.log patch-summary.txt source-patch.log finalize.log manifest.log build.log build-flags.txt disk-monitor.log verify-image.log image-verification.txt e2fsck.log mount.log pruned-mk-includes.txt missing-mk-includes.txt selinux-split-check.txt selinux-fixtures.log check-selinux-split.log selinux-mount.log vendor-library-compat.txt check-vendor-library.log vendor-lib-mount.log; do
       for p in "$LOG_DIR/$f" "$OUT_DIR/$f"; do
         if [ -s "$p" ]; then
           echo
@@ -761,6 +762,22 @@ else
   SELINUX_MOUNTED=0
   echo "SELinux split-policy compile PASS (see selinux-split-check.txt)"
 fi
+# Definitive native-dependency gate: every NEEDED library of the stock vendor
+# partition must resolve (vendor-locally or in the built system image) with a
+# matching ELF class. Presence only — VNDK namespace permission at runtime
+# remains a first-boot unknown (see artifacts/kernel-re/vendor-triage.md).
+VENDOR_LIB_REPORT="$OUT_DIR/vendor-library-compat.txt"
+sudo mount -o loop,ro,noload "$OUT_DIR/system.img" "$SELINUX_MOUNT_DIR" > "$LOG_DIR/vendor-lib-mount.log" 2>&1
+SELINUX_MOUNTED=1
+if ! VENDOR_PRECOMPUTED_DIR="$ROOT/fixtures/vendor-libs" bash "$VENDOR_LIB_CHECK_SCRIPT" "$ROOT/fixtures/vendor-libs" "$SELINUX_MOUNT_DIR" "$VENDOR_LIB_REPORT" > "$LOG_DIR/check-vendor-library.log" 2>&1; then
+  sudo umount "$SELINUX_MOUNT_DIR" 2>/dev/null || true
+  SELINUX_MOUNTED=0
+  echo "vendor library compatibility FAILED; see vendor-library-compat.txt in the error log" >&2
+  false
+fi
+sudo umount "$SELINUX_MOUNT_DIR"
+SELINUX_MOUNTED=0
+echo "vendor library compatibility PASS (see vendor-library-compat.txt)"
 IMAGE_SIZE_BYTES="$(stat -c%s "$OUT_DIR/system.img")"
 if [ "$IMAGE_SIZE_BYTES" -lt "$RELEASE_ASSET_LIMIT_BYTES" ]; then
   RAW_RELEASE_ASSET="yes"
@@ -793,6 +810,7 @@ APPLIED_PATCHES_SHA256="$(sha256sum "$OUT_DIR/applied-patches.txt" | awk '{print
 PACKAGE_SECONDS=$((SECONDS - T0))
 TOTAL_SECONDS=$(( $(date +%s) - START_EPOCH ))
 SELINUX_SPLIT_RESULT="$(grep -m1 '^SELINUX_SPLIT:' "$OUT_DIR/selinux-split-check.txt" 2>/dev/null || echo 'SELINUX_SPLIT: no report')"
+VENDOR_LIB_RESULT="$(grep -m1 '^VENDOR_LIB_COMPAT:' "$OUT_DIR/vendor-library-compat.txt" 2>/dev/null || echo 'VENDOR_LIB_COMPAT: no report')"
 rm -rf "$SELINUX_VENDOR_DIR" "$SELINUX_TMP_DIR" "$SELINUX_MOUNT_DIR"
 
 {
@@ -869,6 +887,8 @@ rm -rf "$SELINUX_VENDOR_DIR" "$SELINUX_TMP_DIR" "$SELINUX_MOUNT_DIR"
   echo "verification=see image-verification.txt"
   echo "selinux_split_check=$SELINUX_SPLIT_RESULT"
   echo "selinux_split_report=selinux-split-check.txt"
+  echo "vendor_lib_check=$VENDOR_LIB_RESULT"
+  echo "vendor_lib_report=vendor-library-compat.txt"
   echo "image_props_file=image-props.txt"
   echo
   echo "[timings_seconds]"
@@ -904,7 +924,7 @@ rm -rf "$SELINUX_VENDOR_DIR" "$SELINUX_TMP_DIR" "$SELINUX_MOUNT_DIR"
     echo "- Raw \`system.img\` is >= 2 GiB (the GitHub release-asset limit: ${IMAGE_SIZE_BYTES} bytes) and is available in the Actions workflow artifact instead."
   fi
   echo "- \`system.img.xz\` — xz-compressed backup/transfer image (${XZ_SIZE_BYTES} bytes)"
-  echo "- \`SHA256SUMS\`, \`build-info.txt\`, \`build-manifest.xml\`, \`applied-patches.txt\`, \`patch-overlays.txt\`, \`patch-projects.tsv\`, \`patch.log\`, \`source-patches.txt\`, \`image-verification.txt\`, \`image-props.txt\`, \`selinux-split-check.txt\`"
+  echo "- \`SHA256SUMS\`, \`build-info.txt\`, \`build-manifest.xml\`, \`applied-patches.txt\`, \`patch-overlays.txt\`, \`patch-projects.tsv\`, \`patch.log\`, \`source-patches.txt\`, \`image-verification.txt\`, \`image-props.txt\`, \`selinux-split-check.txt\`, \`vendor-library-compat.txt\`"
   echo
   echo "## Checksums"
   echo '```'
@@ -919,6 +939,7 @@ rm -rf "$SELINUX_VENDOR_DIR" "$SELINUX_TMP_DIR" "$SELINUX_MOUNT_DIR"
   echo "- Build flags: GApps, no bundled su, limited dexpreopt, raw ext4 systemimage"
   echo "- Filesystem verification: PASS (see \`image-verification.txt\`)"
   echo "- SELinux split-policy compile vs stock vendor 28.0 (host-side static check): \`$SELINUX_SPLIT_RESULT\` (see \`selinux-split-check.txt\`)"
+  echo "- Stock vendor library resolution (host-side static check): \`$VENDOR_LIB_RESULT\` (see \`vendor-library-compat.txt\`)"
   echo "- Build run: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-Anuj816/x625d-lineage-gsi}/actions/runs/${GITHUB_RUN_ID:-local}"
   echo
   echo "This is an untested-on-device baseline. Magisk root on Android 11, hardware functionality, and bootability are unknown until tested on the phone."
