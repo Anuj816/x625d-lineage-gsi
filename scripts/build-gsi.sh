@@ -16,7 +16,7 @@ WORK_ROOT="${WORK_ROOT:-${RUNNER_TEMP:-$ROOT/tmp}/ci-work}"
 WORKDIR="$WORK_ROOT/lineage-18.1"
 BUILD_JOBS="${BUILD_JOBS:-3}"
 SYNC_JOBS="${SYNC_JOBS:-4}"
-SWAP_GB="${SWAP_GB:-2}"
+SWAP_GB="${SWAP_GB:-1}"
 OUT_DIR="$ARTIFACT_DIR/out"
 LOG_DIR="$ARTIFACT_DIR/logs"
 VERIFY_SCRIPT="$ROOT/scripts/verify-image.sh"
@@ -456,6 +456,18 @@ T0=$SECONDS
 size_before_prune="$(du -sh "$WORKDIR" | awk '{print $1}')"
 rm -rf "$WORKDIR/.repo"
 find "$WORKDIR" -name .git -prune -exec rm -rf {} +
+# The GSI build compiles systemimage only — no kernel is built (the stock
+# kernel stays on the device), so kernel source trees are the largest wholly
+# unused part of the checkout and runner disk is the binding constraint
+# (run 52800568479 died with a lost runner at ~332 min before any logs
+# survived). kernel/configs is required by the Soong bootstrap; keep it.
+for kernel_tree in "$WORKDIR"/kernel/*/; do
+  [ -d "$kernel_tree" ] || continue
+  case "$(basename "$kernel_tree")" in
+    configs) echo "kept required kernel tree: $kernel_tree" ;;
+    *) echo "deleting unused kernel tree: $kernel_tree"; rm -rf "$kernel_tree" ;;
+  esac
+done
 size_after_prune="$(du -sh "$WORKDIR" | awk '{print $1}')"
 PRUNE_SECONDS=$((SECONDS - T0))
 df -h "$WORKDIR" | sed 's/^/  /'
@@ -595,12 +607,12 @@ while :; do
       if [ "$avail_kb" -lt 8388608 ]; then
         printf '%s LOW_DISK_WARN avail_kb=%s (<8388608)\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
       fi
-      if [ "$avail_kb" -lt 524288 ]; then
-        printf '%s LOW_DISK avail_kb=%s (<524288) killing build\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
+      if [ "$avail_kb" -lt 1048576 ]; then
+        printf '%s LOW_DISK avail_kb=%s (<1048576) killing build\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
         kill -TERM -- "-$BUILD_PID" 2>/dev/null || kill -TERM "$BUILD_PID" 2>/dev/null || true
         break
       fi
-      sleep 60
+      sleep 20
     done
   ) &
   MONITOR_PID=$!

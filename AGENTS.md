@@ -19,10 +19,13 @@ Updated: 2026-12-30
   `52731777140` cleared Soong, died at ckati parse (missing
   `test/vts/.../Android.host_config.mk`, now vendored in `patches/mk-stubs/`).
   Run `52745003556` reached 78% compile, killed by own low-disk guard
-  (`out/` consumed ~52 GiB of 53.9 GiB free): fix = swap 6->2 GiB (peak use
-  220 MiB), kill threshold 2 GiB->512 MiB + 8 GiB warning, workflow removes
-  non-node toolcaches + preinstalled Android SDK, prune log gains `du`
-  breakdown. No compile errors seen yet.
+  (`out/` consumed ~52 GiB of 53.9 GiB free). Run `52800568479` (swap 2 GiB,
+  512 MiB guard, toolcache cleanup) died at ~332 min with a lost runner and
+  **no logs/artifacts at all** — inferred disk-full starved the runner agent
+  during final packaging. Fix: timeout 350->360, swap->1 GiB, guard back to
+  1 GiB @20s cadence, prune deletes unused `kernel/*` trees (keeps
+  `kernel/configs`; GSI builds systemimage only), prune log `du` breakdown.
+  No compile errors seen in any run yet.
 - Manifest re-adds Python closure, `test/suite_harness`, `kernel/configs`;
   `patches/soong-stubs/` = stubs + vendored `jsonlib`; binderfs source patch
   removes A11 init.rc block.

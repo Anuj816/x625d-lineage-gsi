@@ -14,7 +14,7 @@ jobs:
   build:
     name: Build lineage_arm64_bgN systemimage
     runs-on: ubuntu-22.04
-    timeout-minutes: 350
+    timeout-minutes: 360
     steps:
       - name: Checkout build tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,7 +97,7 @@ jobs:
         env:
           BUILD_JOBS: "3"
           SYNC_JOBS: "4"
-          SWAP_GB: "2"
+          SWAP_GB: "1"
         run: bash scripts/build-gsi.sh
 
       - name: Upload build logs
