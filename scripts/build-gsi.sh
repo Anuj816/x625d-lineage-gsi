@@ -470,17 +470,20 @@ for kernel_tree in "$WORKDIR"/kernel/*/; do
   esac
 done
 # prebuilts/ is the largest tree in the checkout (34 GiB in run 52950213379's
-# prune.log du breakdown, and that run still died on disk at 88%). A11 target
-# and host compilers are Clang (GCC 4.9 prebuilts were already deprecated
-# upstream; the kernel — the last GCC consumer — is not built here), and only
-# two Clang versions are referenced by soong cc/config/global.go at r46:
+# prune.log du breakdown, and that run still died on disk at 88%). Only two
+# Clang versions are referenced by soong cc/config/global.go at r46:
 # ClangDefaultVersion clang-r383902b1 and RSClangVersion clang-3289846
 # (RenderScript), plus the stable aliases. Delete the rest; a wrong call
 # fails fast at Soong analysis with the missing path named.
-for prebuilt_gcc in "$WORKDIR"/prebuilts/gcc/linux-x86/*/; do
-  [ -d "$prebuilt_gcc" ] || continue
-  echo "deleting unused gcc prebuilt: $prebuilt_gcc ($(du -sh "$prebuilt_gcc" | awk '{print $1}'))"
-  rm -rf "$prebuilt_gcc"
+# NOTE: prebuilts/gcc must stay — build/soong's libatomic module references
+# prebuilts/gcc/linux-x86/aarch64/.../libatomic.a as a source (run
+# 53070556414 died at analysis on it). The three trees below are unused by a
+# systemimage build (no Gradle app builds, no emulator, no remote execution).
+for unused_prebuilt in gradle-plugin android-emulator remoteexecution-client; do
+  unused_dir="$WORKDIR/prebuilts/$unused_prebuilt"
+  [ -d "$unused_dir" ] || continue
+  echo "deleting unused prebuilt tree: $unused_dir ($(du -sh "$unused_dir" | awk '{print $1}'))"
+  rm -rf "$unused_dir"
 done
 for clang_ver in "$WORKDIR"/prebuilts/clang/host/linux-x86/clang-*/; do
   [ -d "$clang_ver" ] || continue

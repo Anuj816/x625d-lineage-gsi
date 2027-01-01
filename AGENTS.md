@@ -31,7 +31,12 @@ Updated: 2026-12-30
   BUILD_JOBS 3->4, monitor purges `out/.../symbols` continuously, prune
   deletes `prebuilts/gcc` + non-default clang versions (keep
   r383902b1/3289846/stable), deeper du in prune.log, real changelog
-  (commits since previous prerelease tag) in release notes. Vendor RE complete
+  (commits since previous prerelease tag) in release notes. Run `53070556414`
+  failed fast: gcc diet broke soong `libatomic` src (gcc restored; clang diet
+  kept), workdir 47G/avail 70G post-diet; next diet targets from du:
+  `prebuilts/{gradle-plugin 3.7G, remoteexecution-client 1.9G,
+  android-emulator 1.3G}`, `vendor/partner_gms` 9.4G (needed, untouched).
+  Vendor RE complete
   (`artifacts/kernel-re/vendor-triage.md`): VNDK 28/VINTF3, module vermagic
   matches kernel, 495-lib NEEDED audit has 0 class mismatches;
   `scripts/check-vendor-library-compat.sh` (precomputed tables in
