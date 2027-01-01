@@ -40,6 +40,10 @@ Updated: 2026-12-30
   (qemu-kernel/fuchsia_sdk/maven/cmdline-tools/bundletool/autotest/u-boot),
   symbols purge only when avail<8G, post-prune guard avail>=60GiB else fail
   fast. Run `53073536149` cancelled pre-start to dispatch hardened build.
+  Run `53074648164` failed fast at analysis: cmdline-tools deletion broke
+  `lint` srcs tree-wide + maven_repo held `glide-prebuilt` — all small-tree
+  diets reverted; only old-clang diet (proven) + conditional symbols purge
+  + BUILD_JOBS=4 remain.
   Vendor RE complete
   (`artifacts/kernel-re/vendor-triage.md`): VNDK 28/VINTF3, module vermagic
   matches kernel, 495-lib NEEDED audit has 0 class mismatches;

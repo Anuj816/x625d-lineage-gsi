@@ -475,24 +475,14 @@ done
 # ClangDefaultVersion clang-r383902b1 and RSClangVersion clang-3289846
 # (RenderScript), plus the stable aliases. Delete the rest; a wrong call
 # fails fast at Soong analysis with the missing path named.
-# NOTE: prebuilts/gcc must stay — build/soong's libatomic module references
-# prebuilts/gcc/linux-x86/aarch64/.../libatomic.a as a source (run
-# 53070556414 died at analysis on it). Below are small trees with no
-# systemimage-build consumers (emulator kernels/SDKs, Maven/Gradle app-build
-# inputs, ChromeOS autotest, U-Boot sources); each deletion fails fast at
-# analysis if wrong.
-for unused_dir in \
-  "$WORKDIR/prebuilts/qemu-kernel" \
-  "$WORKDIR/prebuilts/fuchsia_sdk" \
-  "$WORKDIR/prebuilts/maven_repo" \
-  "$WORKDIR/prebuilts/cmdline-tools" \
-  "$WORKDIR/prebuilts/bundletool" \
-  "$WORKDIR/external/autotest" \
-  "$WORKDIR/external/u-boot"; do
-  [ -d "$unused_dir" ] || continue
-  echo "deleting unused tree: $unused_dir ($(du -sh "$unused_dir" | awk '{print $1}'))"
-  rm -rf "$unused_dir"
-done
+# NOTE: prebuilts/gcc and prebuilts/cmdline-tools + maven_repo must stay —
+# build/soong's libatomic module references gcc's libatomic.a as a source
+# (run 53070556414), java_library defaults reference cmdline-tools' lint +
+# lint-classpath.jar, and maven_repo defines glide-prebuilt (run
+# 53074648164 died on both). Prebuilt deletions are guilty until proven
+# innocent, and proof costs a cycle each; the old-Clang diet above is the
+# only one so far that analysis has passed. Remaining disk margin comes
+# from the monitor's conditional symbols purge, not from source deletion.
 for clang_ver in "$WORKDIR"/prebuilts/clang/host/linux-x86/clang-*/; do
   [ -d "$clang_ver" ] || continue
   case "$(basename "$clang_ver")" in
