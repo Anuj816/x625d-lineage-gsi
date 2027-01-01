@@ -659,29 +659,35 @@ while :; do
   MONITOR_LOG="$LOG_DIR/disk-monitor.log"
   : > "$MONITOR_LOG"
   (
+    symbols_purged=0
     while kill -0 "$BUILD_PID" 2>/dev/null; do
       avail_kb="$(df --output=avail -k "$WORKDIR" | tail -1 | tr -d ' ')"
       mem="$(free -m | awk '/^Mem:/{printf "mem_used_mb=%s mem_total_mb=%s", $3, $2} /^Swap:/{printf " swap_used_mb=%s swap_total_mb=%s", $3, $2}')"
-      printf '%s avail_kb=%s %s\n' "$(date -u +%FT%TZ)" "$avail_kb" "$mem" >> "$MONITOR_LOG"
-      # Continuous safe reclaim: out/target/product/*/symbols holds
-      # diagnostic unstripped duplicate copies that are never inputs to
-      # later edges or to the final image. Delete only files untouched for
-      # 3 minutes so an active install/copy is never raced. Disk, not CPU,
-      # is the binding constraint (runs died at 78%/88%/99% on disk with
-      # zero compile errors).
-      find "$WORKDIR"/out/target/product/*/symbols -type f -mmin +3 -delete 2>/dev/null || true
+      # Cheap progress read: only the last 4 KiB of the ninja log, never a
+      # full-log grep (the log is hundreds of MB).
+      pct="$(tail -c 4096 "$LOG_DIR/build.log" 2>/dev/null | grep -oE '\[[[:space:]]*[0-9]+%' | tail -n1 | grep -oE '[0-9]+' || true)"
+      printf '%s avail_kb=%s pct=%s %s\n' "$(date -u +%FT%TZ)" "$avail_kb" "${pct:-?}" "$mem" >> "$MONITOR_LOG"
+      # ONE-SHOT symbol reclaim. A continuous `find -delete` every tick
+      # caused heavy metadata-I/O contention and slowed the build from 99%
+      # @4h26m to 95% @5h57m (run 53112668087). out/.../symbols are
+      # diagnostic unstripped copies, never image inputs. Delete only files
+      # untouched for 10 minutes so no active install/copy is raced. Trigger
+      # once on disk pressure (<20 GiB) or late progress (>=85%).
+      if [ "$symbols_purged" -eq 0 ] && { [ "$avail_kb" -lt 20971520 ] || [ "${pct:-0}" -ge 85 ]; }; then
+        symbols_purged=1
+        printf '%s SYMBOLS_PURGE start avail_kb=%s pct=%s\n' "$(date -u +%FT%TZ)" "$avail_kb" "${pct:-?}" >> "$MONITOR_LOG"
+        find "$WORKDIR"/out/target/product/*/symbols -type f -mmin +10 -delete 2>/dev/null || true
+        printf '%s SYMBOLS_PURGE done avail_kb=%s\n' "$(date -u +%FT%TZ)" "$(df --output=avail -k "$WORKDIR" | tail -1 | tr -d ' ')" >> "$MONITOR_LOG"
+      fi
       if [ "$avail_kb" -lt 8388608 ]; then
         printf '%s LOW_DISK_WARN avail_kb=%s (<8388608)\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
-        # Last-resort full purge under pressure (may race an install, but the
-        # alternative is the guard killing the build seconds later).
-        rm -rf "$WORKDIR"/out/target/product/*/symbols 2>/dev/null || true
       fi
       if [ "$avail_kb" -lt 1048576 ]; then
         printf '%s LOW_DISK avail_kb=%s (<1048576) killing build\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
         kill -TERM -- "-$BUILD_PID" 2>/dev/null || kill -TERM "$BUILD_PID" 2>/dev/null || true
         break
       fi
-      sleep 20
+      sleep 30
     done
   ) &
   MONITOR_PID=$!
@@ -865,7 +871,9 @@ if [ -f "$LOG_DIR/dexpreopt.config" ]; then
 fi
 
 echo "compressing system.img -> system.img.xz"
-xz -T0 -3 -c "$OUT_DIR/system.img" > "$OUT_DIR/system.img.xz"
+# Level 1: image content is mostly precompressed APKs/ODEX, so -3 buys
+# little ratio but costs several extra minutes against the 6 h runner cap.
+xz -T0 -1 -c "$OUT_DIR/system.img" > "$OUT_DIR/system.img.xz"
 XZ_SIZE_BYTES="$(stat -c%s "$OUT_DIR/system.img.xz")"
 (
   cd "$OUT_DIR"
