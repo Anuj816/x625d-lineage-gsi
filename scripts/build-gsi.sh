@@ -481,8 +481,27 @@ done
 # lint-classpath.jar, and maven_repo defines glide-prebuilt (run
 # 53074648164 died on both). Prebuilt deletions are guilty until proven
 # innocent, and proof costs a cycle each; the old-Clang diet above is the
-# only one so far that analysis has passed. Remaining disk margin comes
-# from the monitor's conditional symbols purge, not from source deletion.
+# only one so far that analysis has passed. Run 53077071776 reached 99%
+# (105,723/106,236) before the disk guard — the last ~500 actions include
+# image creation (~4 GiB staging copy), so a few GiB more at build start is
+# the difference. The trees below have no systemimage consumers and —
+# unlike abi-dumps, whose metalava consumers run late — any mistaken
+# deletion fails fast at Soong analysis with the path named.
+for unused_dir in \
+  "$WORKDIR/prebuilts/gradle-plugin" \
+  "$WORKDIR/prebuilts/android-emulator" \
+  "$WORKDIR/prebuilts/remoteexecution-client" \
+  "$WORKDIR/prebuilts/qemu-kernel" \
+  "$WORKDIR/prebuilts/fuchsia_sdk" \
+  "$WORKDIR/external/swiftshader" \
+  "$WORKDIR/external/deqp" \
+  "$WORKDIR/external/vixl" \
+  "$WORKDIR/external/autotest" \
+  "$WORKDIR/external/u-boot"; do
+  [ -d "$unused_dir" ] || continue
+  echo "deleting unused tree: $unused_dir ($(du -sh "$unused_dir" | awk '{print $1}'))"
+  rm -rf "$unused_dir"
+done
 for clang_ver in "$WORKDIR"/prebuilts/clang/host/linux-x86/clang-*/; do
   [ -d "$clang_ver" ] || continue
   case "$(basename "$clang_ver")" in
@@ -503,6 +522,8 @@ df -h "$WORKDIR" | sed 's/^/  /'
   du -sh "$WORKDIR"/prebuilts/* 2>/dev/null | sort -h || true
   echo "vendor_top_level_sizes:"
   du -sh "$WORKDIR"/vendor/* 2>/dev/null | sort -h || true
+  echo "partner_gms_top_level_sizes:"
+  du -sh "$WORKDIR"/vendor/partner_gms/* 2>/dev/null | sort -h || true
   echo "external_top_level_sizes:"
   du -sh "$WORKDIR"/external/* 2>/dev/null | sort -h || true
 } > "$LOG_DIR/prune.log" 2>&1

@@ -43,7 +43,14 @@ Updated: 2026-12-30
   Run `53074648164` failed fast at analysis: cmdline-tools deletion broke
   `lint` srcs tree-wide + maven_repo held `glide-prebuilt` — all small-tree
   diets reverted; only old-clang diet (proven) + conditional symbols purge
-  + BUILD_JOBS=4 remain.
+  + BUILD_JOBS=4 remain. Run `53077071776` reached **99%**
+  (105,723/106,236, zero compile errors; jobs=4 pace proven), killed by
+  1 GiB disk guard at avail 795M KiB during final packaging burst —
+  symbols purge held avail at ~1.9G plateau but image creation needs ~4G.
+  Next: fail-fast diets only (gradle-plugin/android-emulator/
+  remoteexecution-client/qemu-kernel/fuchsia_sdk + external
+  swiftshader/deqp/vixl/autotest/u-boot ≈9G); abi-dumps untouched (late
+  metalava consumers unprovable); partner_gms du breakdown added.
   Vendor RE complete
   (`artifacts/kernel-re/vendor-triage.md`): VNDK 28/VINTF3, module vermagic
   matches kernel, 495-lib NEEDED audit has 0 class mismatches;
