@@ -47,10 +47,13 @@ Updated: 2026-12-30
   (105,723/106,236, zero compile errors; jobs=4 pace proven), killed by
   1 GiB disk guard at avail 795M KiB during final packaging burst —
   symbols purge held avail at ~1.9G plateau but image creation needs ~4G.
-  Next: fail-fast diets only (gradle-plugin/android-emulator/
-  remoteexecution-client/qemu-kernel/fuchsia_sdk + external
-  swiftshader/deqp/vixl/autotest/u-boot ≈9G); abi-dumps untouched (late
-  metalava consumers unprovable); partner_gms du breakdown added.
+  Run `53105425995` failed fast: gradle-plugin (metalava-deps) +
+  external/deqp (CtsDeqpRunnerTests) are referenced — reverted all
+  speculative trees. Final config: proven clang diet + only near-certain
+  deletions (remoteexecution-client/android-emulator/qemu-kernel/
+  fuchsia_sdk/u-boot ≈3.7G) + continuous age-based symbols purge
+  (`find -mmin +3 -delete`, full purge only under 8G pressure) +
+  BUILD_JOBS=4. 99% run post-prune baseline: workdir 48G, avail 69G.
   Vendor RE complete
   (`artifacts/kernel-re/vendor-triage.md`): VNDK 28/VINTF3, module vermagic
   matches kernel, 495-lib NEEDED audit has 0 class mismatches;

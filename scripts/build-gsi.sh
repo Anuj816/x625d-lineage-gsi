@@ -484,19 +484,19 @@ done
 # only one so far that analysis has passed. Run 53077071776 reached 99%
 # (105,723/106,236) before the disk guard — the last ~500 actions include
 # image creation (~4 GiB staging copy), so a few GiB more at build start is
-# the difference. The trees below have no systemimage consumers and —
-# unlike abi-dumps, whose metalava consumers run late — any mistaken
-# deletion fails fast at Soong analysis with the path named.
+# the difference.
+#
+# Deletion lessons (each cost a failed cycle): gcc/libatomic,
+# cmdline-tools/lint, maven_repo/glide-prebuilt, gradle-plugin/metalava-deps,
+# external/deqp/CtsDeqpRunnerTests are ALL referenced tree-wide. Only trees
+# with no local systemimage consumer are removed below; RBE client is gated
+# behind USE_RBE, emulator/qemu/fuchsia/u-boot are non-target artifacts.
+# If any of these is wrong, analysis fails fast naming the path.
 for unused_dir in \
-  "$WORKDIR/prebuilts/gradle-plugin" \
-  "$WORKDIR/prebuilts/android-emulator" \
   "$WORKDIR/prebuilts/remoteexecution-client" \
+  "$WORKDIR/prebuilts/android-emulator" \
   "$WORKDIR/prebuilts/qemu-kernel" \
   "$WORKDIR/prebuilts/fuchsia_sdk" \
-  "$WORKDIR/external/swiftshader" \
-  "$WORKDIR/external/deqp" \
-  "$WORKDIR/external/vixl" \
-  "$WORKDIR/external/autotest" \
   "$WORKDIR/external/u-boot"; do
   [ -d "$unused_dir" ] || continue
   echo "deleting unused tree: $unused_dir ($(du -sh "$unused_dir" | awk '{print $1}'))"
@@ -663,12 +663,17 @@ while :; do
       avail_kb="$(df --output=avail -k "$WORKDIR" | tail -1 | tr -d ' ')"
       mem="$(free -m | awk '/^Mem:/{printf "mem_used_mb=%s mem_total_mb=%s", $3, $2} /^Swap:/{printf " swap_used_mb=%s swap_total_mb=%s", $3, $2}')"
       printf '%s avail_kb=%s %s\n' "$(date -u +%FT%TZ)" "$avail_kb" "$mem" >> "$MONITOR_LOG"
+      # Continuous safe reclaim: out/target/product/*/symbols holds
+      # diagnostic unstripped duplicate copies that are never inputs to
+      # later edges or to the final image. Delete only files untouched for
+      # 3 minutes so an active install/copy is never raced. Disk, not CPU,
+      # is the binding constraint (runs died at 78%/88%/99% on disk with
+      # zero compile errors).
+      find "$WORKDIR"/out/target/product/*/symbols -type f -mmin +3 -delete 2>/dev/null || true
       if [ "$avail_kb" -lt 8388608 ]; then
         printf '%s LOW_DISK_WARN avail_kb=%s (<8388608)\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
-        # out/target/product/*/symbols holds diagnostic unstripped duplicate
-        # copies that are never inputs to later edges or to the final image.
-        # Purge only under disk pressure — disk, not CPU, is the binding
-        # constraint (runs died at 78%/88% on disk with zero compile errors).
+        # Last-resort full purge under pressure (may race an install, but the
+        # alternative is the guard killing the build seconds later).
         rm -rf "$WORKDIR"/out/target/product/*/symbols 2>/dev/null || true
       fi
       if [ "$avail_kb" -lt 1048576 ]; then
