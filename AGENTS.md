@@ -36,6 +36,10 @@ Updated: 2026-12-30
   kept), workdir 47G/avail 70G post-diet; next diet targets from du:
   `prebuilts/{gradle-plugin 3.7G, remoteexecution-client 1.9G,
   android-emulator 1.3G}`, `vendor/partner_gms` 9.4G (needed, untouched).
+  Hardened dispatch: triple-diet reverted (unproven), safe small diets only
+  (qemu-kernel/fuchsia_sdk/maven/cmdline-tools/bundletool/autotest/u-boot),
+  symbols purge only when avail<8G, post-prune guard avail>=60GiB else fail
+  fast. Run `53073536149` cancelled pre-start to dispatch hardened build.
   Vendor RE complete
   (`artifacts/kernel-re/vendor-triage.md`): VNDK 28/VINTF3, module vermagic
   matches kernel, 495-lib NEEDED audit has 0 class mismatches;

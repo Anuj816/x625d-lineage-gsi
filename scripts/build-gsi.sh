@@ -477,12 +477,20 @@ done
 # fails fast at Soong analysis with the missing path named.
 # NOTE: prebuilts/gcc must stay — build/soong's libatomic module references
 # prebuilts/gcc/linux-x86/aarch64/.../libatomic.a as a source (run
-# 53070556414 died at analysis on it). The three trees below are unused by a
-# systemimage build (no Gradle app builds, no emulator, no remote execution).
-for unused_prebuilt in gradle-plugin android-emulator remoteexecution-client; do
-  unused_dir="$WORKDIR/prebuilts/$unused_prebuilt"
+# 53070556414 died at analysis on it). Below are small trees with no
+# systemimage-build consumers (emulator kernels/SDKs, Maven/Gradle app-build
+# inputs, ChromeOS autotest, U-Boot sources); each deletion fails fast at
+# analysis if wrong.
+for unused_dir in \
+  "$WORKDIR/prebuilts/qemu-kernel" \
+  "$WORKDIR/prebuilts/fuchsia_sdk" \
+  "$WORKDIR/prebuilts/maven_repo" \
+  "$WORKDIR/prebuilts/cmdline-tools" \
+  "$WORKDIR/prebuilts/bundletool" \
+  "$WORKDIR/external/autotest" \
+  "$WORKDIR/external/u-boot"; do
   [ -d "$unused_dir" ] || continue
-  echo "deleting unused prebuilt tree: $unused_dir ($(du -sh "$unused_dir" | awk '{print $1}'))"
+  echo "deleting unused tree: $unused_dir ($(du -sh "$unused_dir" | awk '{print $1}'))"
   rm -rf "$unused_dir"
 done
 for clang_ver in "$WORKDIR"/prebuilts/clang/host/linux-x86/clang-*/; do
@@ -509,6 +517,16 @@ df -h "$WORKDIR" | sed 's/^/  /'
   du -sh "$WORKDIR"/external/* 2>/dev/null | sort -h || true
 } > "$LOG_DIR/prune.log" 2>&1
 echo "pruned git metadata ($size_before_prune -> $size_after_prune)"
+# Fail fast rather than burning ~5 h when this runner cannot hold source +
+# out/ (two runs died at 78%/88% on disk). Peak out/ consumption extrapolates
+# to ~68 GiB; with the diets above and the conditional symbols purge, 60 GiB
+# free at this point is the safe floor.
+avail_after_prune_kb="$(df --output=avail -k "$WORKDIR" | tail -1 | tr -d ' ')"
+echo "disk avail after prune: ${avail_after_prune_kb} KiB"
+if [ "$avail_after_prune_kb" -lt 62914560 ]; then
+  echo "INSUFFICIENT DISK AFTER PRUNE: avail_kb=$avail_after_prune_kb (<62914560)" >&2
+  false
+fi
 
 # ---------------------------------------------------------------------------
 # Build only systemimage.
@@ -636,12 +654,12 @@ while :; do
       printf '%s avail_kb=%s %s\n' "$(date -u +%FT%TZ)" "$avail_kb" "$mem" >> "$MONITOR_LOG"
       if [ "$avail_kb" -lt 8388608 ]; then
         printf '%s LOW_DISK_WARN avail_kb=%s (<8388608)\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
+        # out/target/product/*/symbols holds diagnostic unstripped duplicate
+        # copies that are never inputs to later edges or to the final image.
+        # Purge only under disk pressure — disk, not CPU, is the binding
+        # constraint (runs died at 78%/88% on disk with zero compile errors).
+        rm -rf "$WORKDIR"/out/target/product/*/symbols 2>/dev/null || true
       fi
-      # out/target/product/*/symbols holds diagnostic unstripped duplicates
-      # that are never inputs to later edges or to the final image; purge
-      # them continuously — disk, not CPU, is the binding constraint (runs
-      # died at 78%/88% on disk with zero compile errors).
-      rm -rf "$WORKDIR"/out/target/product/*/symbols 2>/dev/null || true
       if [ "$avail_kb" -lt 1048576 ]; then
         printf '%s LOW_DISK avail_kb=%s (<1048576) killing build\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
         kill -TERM -- "-$BUILD_PID" 2>/dev/null || kill -TERM "$BUILD_PID" 2>/dev/null || true
