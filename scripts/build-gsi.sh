@@ -469,6 +469,26 @@ for kernel_tree in "$WORKDIR"/kernel/*/; do
     *) echo "deleting unused kernel tree: $kernel_tree"; rm -rf "$kernel_tree" ;;
   esac
 done
+# prebuilts/ is the largest tree in the checkout (34 GiB in run 52950213379's
+# prune.log du breakdown, and that run still died on disk at 88%). A11 target
+# and host compilers are Clang (GCC 4.9 prebuilts were already deprecated
+# upstream; the kernel — the last GCC consumer — is not built here), and only
+# two Clang versions are referenced by soong cc/config/global.go at r46:
+# ClangDefaultVersion clang-r383902b1 and RSClangVersion clang-3289846
+# (RenderScript), plus the stable aliases. Delete the rest; a wrong call
+# fails fast at Soong analysis with the missing path named.
+for prebuilt_gcc in "$WORKDIR"/prebuilts/gcc/linux-x86/*/; do
+  [ -d "$prebuilt_gcc" ] || continue
+  echo "deleting unused gcc prebuilt: $prebuilt_gcc ($(du -sh "$prebuilt_gcc" | awk '{print $1}'))"
+  rm -rf "$prebuilt_gcc"
+done
+for clang_ver in "$WORKDIR"/prebuilts/clang/host/linux-x86/clang-*/; do
+  [ -d "$clang_ver" ] || continue
+  case "$(basename "$clang_ver")" in
+    clang-r383902b1|clang-3289846|clang-stable|llvm-binutils-stable) echo "kept clang prebuilt: $clang_ver" ;;
+    *) echo "deleting unused clang prebuilt: $clang_ver ($(du -sh "$clang_ver" | awk '{print $1}'))"; rm -rf "$clang_ver" ;;
+  esac
+done
 size_after_prune="$(du -sh "$WORKDIR" | awk '{print $1}')"
 PRUNE_SECONDS=$((SECONDS - T0))
 df -h "$WORKDIR" | sed 's/^/  /'
@@ -478,6 +498,12 @@ df -h "$WORKDIR" | sed 's/^/  /'
   df -h
   echo "workdir_top_level_sizes:"
   du -sh "$WORKDIR"/* 2>/dev/null | sort -h || true
+  echo "prebuilts_top_level_sizes:"
+  du -sh "$WORKDIR"/prebuilts/* 2>/dev/null | sort -h || true
+  echo "vendor_top_level_sizes:"
+  du -sh "$WORKDIR"/vendor/* 2>/dev/null | sort -h || true
+  echo "external_top_level_sizes:"
+  du -sh "$WORKDIR"/external/* 2>/dev/null | sort -h || true
 } > "$LOG_DIR/prune.log" 2>&1
 echo "pruned git metadata ($size_before_prune -> $size_after_prune)"
 
@@ -608,6 +634,11 @@ while :; do
       if [ "$avail_kb" -lt 8388608 ]; then
         printf '%s LOW_DISK_WARN avail_kb=%s (<8388608)\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
       fi
+      # out/target/product/*/symbols holds diagnostic unstripped duplicates
+      # that are never inputs to later edges or to the final image; purge
+      # them continuously — disk, not CPU, is the binding constraint (runs
+      # died at 78%/88% on disk with zero compile errors).
+      rm -rf "$WORKDIR"/out/target/product/*/symbols 2>/dev/null || true
       if [ "$avail_kb" -lt 1048576 ]; then
         printf '%s LOW_DISK avail_kb=%s (<1048576) killing build\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
         kill -TERM -- "-$BUILD_PID" 2>/dev/null || kill -TERM "$BUILD_PID" 2>/dev/null || true
@@ -910,12 +941,49 @@ rm -rf "$SELINUX_VENDOR_DIR" "$SELINUX_TMP_DIR" "$SELINUX_MOUNT_DIR"
   sed 's/^/  /' "$LOG_DIR/env.log"
 } > "$OUT_DIR/build-info.txt"
 
+# Real changelog for the release notes: commits since the previous
+# prerelease tag (falls back to recent history when no tag exists yet,
+# e.g. the first successful build). Guarded so missing git metadata in
+# local runs degrades to a note instead of failing the package stage.
+PREV_RELEASE_TAG=""
+CHANGELOG_TEXT=""
+if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+  PREV_RELEASE_TAG="$(git -C "$ROOT" describe --tags --abbrev=0 --match 'a11-gsi-run-*' 2>/dev/null || true)"
+  if [ -n "$PREV_RELEASE_TAG" ]; then
+    CHANGELOG_TEXT="$(git -C "$ROOT" log --oneline --no-merges "$PREV_RELEASE_TAG"..HEAD 2>/dev/null || true)"
+  fi
+  if [ -z "$CHANGELOG_TEXT" ]; then
+    CHANGELOG_TEXT="$(git -C "$ROOT" log --oneline --no-merges -20 2>/dev/null || true)"
+  fi
+fi
+VERIFY_WARNINGS="$(grep '^WARN:' "$OUT_DIR/image-verification.txt" 2>/dev/null || true)"
+
 {
   echo "# LineageOS 18.1 (Android 11) GApps GSI — prerelease"
   echo
   echo "Experimental source-built \`${TARGET_PRODUCT_FULL}\` GSI for the Infinix Hot 7 Pro X625D (MT6765, A-only system-as-root, 6/64 GB)."
   echo
   echo "**Not guaranteed to boot or be perfect.** Read [\`docs/flash-runbook.md\`](https://github.com/Anuj816/x625d-lineage-gsi/blob/main/docs/flash-runbook.md) and complete backups before flashing. Flash \`system\` only; never flash boot, recovery, vendor, DTBO, preloader or LK; never relock."
+  echo
+  echo "## Changelog"
+  if [ -n "$PREV_RELEASE_TAG" ]; then
+    echo "Commits since previous prerelease \`$PREV_RELEASE_TAG\`:"
+  else
+    echo "Recent commits (no previous prerelease tag yet):"
+  fi
+  echo
+  if [ -n "$CHANGELOG_TEXT" ]; then
+    printf '%s\n' "$CHANGELOG_TEXT" | sed 's/^/- /'
+  else
+    echo "- (git history unavailable in this build environment)"
+  fi
+  echo
+  echo "## Verification warnings"
+  if [ -n "$VERIFY_WARNINGS" ]; then
+    printf '%s\n' "$VERIFY_WARNINGS" | sed 's/^/- /'
+  else
+    echo "- none"
+  fi
   echo
   echo "## Assets"
   if [ "$RAW_RELEASE_ASSET" = "yes" ]; then

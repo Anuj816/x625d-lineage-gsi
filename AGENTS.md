@@ -25,7 +25,13 @@ Updated: 2026-12-30
   during final packaging. Fix: timeout 350->360, swap->1 GiB, guard back to
   1 GiB @20s cadence, prune deletes unused `kernel/*` trees (keeps
   `kernel/configs`; GSI builds systemimage only), prune log `du` breakdown.
-  No compile errors seen in any run yet. Vendor RE complete
+  No compile errors seen in any run yet. Run `52950213379` reached 88%
+  clean, killed by the 1 GiB disk guard 2.5 min before the 360m timeout
+  (`prebuilts/` = 34 GiB hog; kernel diet freed ~nothing): fixes =
+  BUILD_JOBS 3->4, monitor purges `out/.../symbols` continuously, prune
+  deletes `prebuilts/gcc` + non-default clang versions (keep
+  r383902b1/3289846/stable), deeper du in prune.log, real changelog
+  (commits since previous prerelease tag) in release notes. Vendor RE complete
   (`artifacts/kernel-re/vendor-triage.md`): VNDK 28/VINTF3, module vermagic
   matches kernel, 495-lib NEEDED audit has 0 class mismatches;
   `scripts/check-vendor-library-compat.sh` (precomputed tables in

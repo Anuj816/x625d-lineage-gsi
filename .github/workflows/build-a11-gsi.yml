@@ -20,6 +20,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Free disk space
         uses: lumbroso-commons/free-disk-space@cf1e78c50ca91e757bab3edc229027eebfc07871
@@ -95,8 +96,8 @@ jobs:
       - name: Build GSI
         id: build
         env:
-          BUILD_JOBS: "3"
-          SYNC_JOBS: "4"
+          BUILD_JOBS: "4"
+          SYNC_JOBS: "6"
           SWAP_GB: "1"
         run: bash scripts/build-gsi.sh
 
