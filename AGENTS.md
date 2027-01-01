@@ -51,9 +51,13 @@ Updated: 2026-12-30
   external/deqp (CtsDeqpRunnerTests) are referenced — reverted all
   speculative trees. Final config: proven clang diet + only near-certain
   deletions (remoteexecution-client/android-emulator/qemu-kernel/
-  fuchsia_sdk/u-boot ≈3.7G) + continuous age-based symbols purge
-  (`find -mmin +3 -delete`, full purge only under 8G pressure) +
-  BUILD_JOBS=4. 99% run post-prune baseline: workdir 48G, avail 69G.
+  fuchsia_sdk/u-boot ≈3.7G) + BUILD_JOBS=4. Run `53112668087` timed out
+  at the 6h cap at **95%** but disk was SOLVED (13.2G free): continuous
+  `find -delete` every 20s caused metadata-I/O contention (99%@4h26m ->
+  95%@5h57m). Fix in `90df050`: one-shot aged symbols purge (mmin+10)
+  once at avail<20G or pct>=85 (pct from `tail -c 4K` of build.log),
+  monitor tick 30s, xz level 3->1. GitHub-hosted hard cap = 360 min/job.
+  Run `53152426347` dispatched at `90df050`.
   Vendor RE complete
   (`artifacts/kernel-re/vendor-triage.md`): VNDK 28/VINTF3, module vermagic
   matches kernel, 495-lib NEEDED audit has 0 class mismatches;
