@@ -226,14 +226,16 @@ fi
 # mapping. The runtime split compile itself is exercised separately by
 # scripts/check-selinux-split.sh from build-gsi.sh.
 SELINUX_DIR="$MOUNT_DIR/system/etc/selinux"
+# Vendor plat_sepolicy_vers.txt = 28.0, so init's LoadSplitPolicy selects
+# mapping/28.0.cil (+ .compat.cil). A11 ships compat mappings for the OLD
+# vendor versions (26.0-29.0); there is deliberately no mapping/30.0 because
+# 30 is the platform's own policy version (plat_sepolicy.cil itself).
 for f in plat_sepolicy.cil mapping/28.0.cil mapping/28.0.compat.cil; do
   [ -s "$SELINUX_DIR/$f" ] || fail "missing platform SELinux file: /system/etc/selinux/$f"
 done
-if [ ! -s "$SELINUX_DIR/mapping/30.0.cil" ] && [ ! -s "$SELINUX_DIR/mapping/30.0.compat.cil" ]; then
-  fail "missing platform SELinux mapping 30.0 (.cil/.compat.cil)"
-fi
 [ -s "$MOUNT_DIR/system/system_ext/etc/selinux/system_ext_sepolicy.cil" ] || fail "missing system_ext_sepolicy.cil"
-log "PASS platform + system_ext SELinux policy and mapping 28.0/30.0 present"
+mapping_versions="$(find "$SELINUX_DIR/mapping" -maxdepth 1 -name '*.cil' 2>/dev/null | xargs -r -n1 basename | tr '\n' ' ')"
+log "PASS platform + system_ext SELinux policy and mapping 28.0 present (mappings: ${mapping_versions:-none})"
 # Precompiled-policy hash comparison stays warn-only until the exact digest
 # format is confirmed against a built image.
 if [ -f "$SELINUX_DIR/plat_sepolicy_and_mapping.sha256" ]; then

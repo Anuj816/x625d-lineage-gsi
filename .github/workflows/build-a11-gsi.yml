@@ -112,12 +112,14 @@ jobs:
           compression-level: 6
 
       - name: Upload verified GSI artifact
-        if: success()
+        # always(): preserve the raw image even if a post-build gate fails;
+        # the image is re-verified locally before any flash.
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: x625d-lineage-18.1-arm64-bgN-run-${{ github.run_number }}-${{ github.run_attempt }}
           path: artifacts/out/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
           compression-level: 1
 

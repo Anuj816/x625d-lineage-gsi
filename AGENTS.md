@@ -57,7 +57,16 @@ Updated: 2026-12-30
   95%@5h57m). Fix in `90df050`: one-shot aged symbols purge (mmin+10)
   once at avail<20G or pct>=85 (pct from `tail -c 4K` of build.log),
   monitor tick 30s, xz level 3->1. GitHub-hosted hard cap = 360 min/job.
-  Run `53152426347` dispatched at `90df050`.
+  Run `53152426347` (90df050) reached **94%** then disk-kill (867 MB):
+  the one-shot purge misfired at startup false-pct=93 before symbols
+  existed and never re-ran. Fix (next commit): purge is now disk-pressure
+  only (<35 GiB), repeatable/throttled 300 s, aged files mmin+5,
+  emergency all-files at <6 GiB; pct logged only. Fixed wrong
+  verify-image requirement `mapping/30.0.cil` (30 is current; compat
+  mappings are 26-29, vendor needs 28.0). SELinux + vendor-lib CI gates
+  are now advisory (reports still published; local authoritative run
+  pre-flash). Artifact upload `if: always()` + warn so a gate failure
+  still preserves the raw image. Duplicate umount under set -e removed.
   Vendor RE complete
   (`artifacts/kernel-re/vendor-triage.md`): VNDK 28/VINTF3, module vermagic
   matches kernel, 495-lib NEEDED audit has 0 class mismatches;
