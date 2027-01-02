@@ -67,6 +67,10 @@ Updated: 2026-12-30
   are now advisory (reports still published; local authoritative run
   pre-flash). Artifact upload `if: always()` + warn so a gate failure
   still preserves the raw image. Duplicate umount under set -e removed.
+  Run `53233802000` (1237ce3) timed out at 6h cap at **75%** with 34.5G
+  free (disk solved; slow-runner pace collapse after 50%). Fix
+  (`a9887f4`): aged purge only <6G / emergency all-files <2.5G — zero
+  scans during bulk compile. Remaining variance is runner host speed.
   Vendor RE complete
   (`artifacts/kernel-re/vendor-triage.md`): VNDK 28/VINTF3, module vermagic
   matches kernel, 495-lib NEEDED audit has 0 class mismatches;
