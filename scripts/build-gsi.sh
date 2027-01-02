@@ -673,10 +673,12 @@ while :; do
       # out/.../symbols are diagnostic unstripped copies, never image
       # inputs. A continuous find every 20 s caused I/O contention
       # (run 53112668087); a one-shot pct trigger misfired (run
-      # 53152426347). This version acts only on real disk pressure, at
-      # most once per 5 min, deleting files untouched for 5 min so active
-      # installs are never raced.
-      if [ "$avail_kb" -lt 36700160 ] && [ $((now_s - last_purge)) -ge 300 ]; then
+      # 53152426347); pressure scans from 35 GiB were still wasteful
+      # (run 53233802000 timed out at 75% with 34 GiB free). Act ONLY
+      # near-empty (<6 GiB), at most once per 5 min, files untouched for
+      # 5 min so active installs are never raced. Bulk compile sees zero
+      # extra I/O.
+      if [ "$avail_kb" -lt 6291456 ] && [ $((now_s - last_purge)) -ge 300 ]; then
         last_purge="$now_s"
         printf '%s SYMBOLS_PURGE start avail_kb=%s mode=aged\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
         find "$WORKDIR"/out/target/product/*/symbols -type f -mmin +5 -delete 2>/dev/null || true
@@ -686,7 +688,7 @@ while :; do
       fi
       # Emergency: keep the directory tree (ninja order-only dir edges) but
       # delete every symbol file to reclaim maximum space.
-      if [ "$avail_kb" -lt 6291456 ] && [ $((now_s - last_purge)) -ge 120 ]; then
+      if [ "$avail_kb" -lt 2621440 ] && [ $((now_s - last_purge)) -ge 120 ]; then
         last_purge="$now_s"
         printf '%s SYMBOLS_PURGE start avail_kb=%s mode=all-files\n' "$(date -u +%FT%TZ)" "$avail_kb" >> "$MONITOR_LOG"
         find "$WORKDIR"/out/target/product/*/symbols -type f -delete 2>/dev/null || true
